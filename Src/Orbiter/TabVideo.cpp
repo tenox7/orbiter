@@ -35,7 +35,8 @@ void orbiter::DefVideoTab::EnumerateClients ()
 {
 	m_clients.clear ();
 	m_clients.push_back ({ "Console mode (no engine loaded)", "", strInfo_Default });
-	ScanDir (PluginDir);
+	if (!pCfg->CfgCmdlinePrm.bDiableGraphics)
+		ScanDir (PluginDir);
 	std::sort (m_clients.begin () + 1, m_clients.end (), [](const Client &a, const Client &b) {
 		return strcasecmp (a.name.c_str (), b.name.c_str ()) < 0;
 	});

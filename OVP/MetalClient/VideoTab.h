@@ -31,7 +31,7 @@ class VideoTab {
 		int EnvMapMode, CustomCamMode, EnvMapFaces;
 		int MicroMode, MicroFilter, BlendMode, MicroBias;
 		bool PreLBaseVis, UseNormalMap, EnableGlass, NearClipPlane, CloudMicro, CloudNormals, GDIOverlay, AbsAnims, AtmoQuality;
-		bool Irradiance, Glares, Flats, BaseColliders, VesselColliders;
+		bool Irradiance, Glares, Flats, BaseColliders, VesselColliders, DockingDebug;
 	};
 
 public:

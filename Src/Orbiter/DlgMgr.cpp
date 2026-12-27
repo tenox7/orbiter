@@ -158,6 +158,8 @@ void DialogManager::InitImGui()
 	ImGui::SetCurrentContext(m_imguiCtx);
 	ImPlot::CreateContext();
 	ImGuiIO& io = ImGui::GetIO();
+	// Ensure viewports remain owned by the main window
+	io.ConfigViewportsNoDefaultParent = false;
 	if (!pOrbiter->IsFullscreen())
 		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls

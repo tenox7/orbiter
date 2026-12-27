@@ -477,6 +477,7 @@ void VideoTab::InitSetupDialog()
 	setup.Flats = Config->bFlats == 1;
 	setup.BaseColliders = Config->bShowBaseColliders == 1;
 	setup.VesselColliders = Config->bShowVesselColliders == 1;
+	setup.DockingDebug = Config->bShowDockingDebug == 1;
 
 	setup.EarthCfg = 0;
 	auto &earth = AtmoCfgs["Earth"];
@@ -544,6 +545,7 @@ void VideoTab::SaveSetupState()
 	Config->MicroBias     = setup.MicroBias;
 	Config->bShowBaseColliders = setup.BaseColliders;
 	Config->bShowVesselColliders = setup.VesselColliders;
+	Config->bShowDockingDebug = setup.DockingDebug;
 
 	// Other things
 	Config->PlanetLoadFrequency = setup.PlanetLoadFrequency;
@@ -730,6 +732,7 @@ void VideoTab::DrawSetupDialog()
 		ImGui::SeparatorText("Collider visualization");
 		ImGui::Checkbox("Show base colliders", &setup.BaseColliders);
 		ImGui::Checkbox("Show vessel colliders", &setup.VesselColliders);
+		ImGui::Checkbox("Show docking clear zones and telemetry", &setup.DockingDebug);
 
 		ImGui::EndTable();
 	}
