@@ -5,8 +5,10 @@
 // In-session options dialog
 // ======================================================================
 
+#include <algorithm>
 #include "DlgOptions.h"
 #include "Orbiter.h"
+#include "Input.h"
 #include "OrbiterAPI.h"
 #include "Psys.h"
 
@@ -201,71 +203,111 @@ void DlgOptions::DrawKeyboard()
 
 void DlgOptions::DrawJoystick()
 {
+	CFG_JOYSTICKPRM &prm = g_pOrbiter->Cfg()->CfgJoystickPrm;
+	InputManager *input = g_pOrbiter->GetInput();
+	if (!input) return;
+	std::string name = input->JoystickName();
+
 	ImGui::SeparatorText("Joystick device");
-	std::vector<std::string> joylist;
-	if (g_pOrbiter->GetInput())
-		joylist = g_pOrbiter->GetInput()->Joysticks();
-	DWORD ndev = (DWORD)joylist.size();
-	DWORD &jidx = g_pOrbiter->Cfg()->CfgJoystickPrm.Joy_idx;
-
-	const char *preview = "<Disabled>";
-	if(jidx > 0 && jidx <= ndev) {
-		preview = joylist[jidx - 1].c_str();
-	}
-
-	if(ImGui::BeginAnimatedCombo("##joydev", preview)) {
-		bool selected = jidx == 0;
-		if(ImGui::Selectable("<Disabled>", &selected)) {
-			jidx = 0;
-			g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_DEVICE);
-		}
-		if (selected) {
-			ImGui::SetItemDefaultFocus();
-		}
-		for (DWORD i = 0; i < ndev; i++) {
-			selected = jidx == (i+1);
+	bool isauto = !_stricmp(prm.Device, "auto");
+	bool isnone = !_stricmp(prm.Device, "none");
+	std::string preview = isauto ? "Automatic" : isnone ? "<Disabled>" : prm.Device;
+	if (ImGui::BeginAnimatedCombo("##joydev", preview.c_str())) {
+		const char *device = nullptr;
+		if (ImGui::Selectable("Automatic", isauto)) device = "auto";
+		if (ImGui::Selectable("<Disabled>", isnone)) device = "none";
+		std::vector<std::string> joylist = input->Joysticks();
+		for (size_t i = 0; i < joylist.size(); i++) {
 			ImGui::PushID((int)i);
-			if(ImGui::Selectable(joylist[i].c_str(), &selected)) {
-				jidx = i + 1;
-				g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_DEVICE);
-			}
+			if (ImGui::Selectable(joylist[i].c_str(), joylist[i] == prm.Device)) device = joylist[i].c_str();
 			ImGui::PopID();
-			if (selected) {
-				ImGui::SetItemDefaultFocus();
-			}
+		}
+		if (device) {
+			memset(prm.Device, 0, sizeof(prm.Device));
+			snprintf(prm.Device, sizeof(prm.Device), "%s", device);
+			g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_DEVICE);
 		}
 		ImGui::EndAnimatedCombo();
 	}
+	if (name.empty()) {
+		ImGui::TextUnformatted(isnone ? "The joystick is off." : "No joystick found. Connect it now: no restart is necessary.");
+	} else {
+		ImGui::Text("In use: %s", name.c_str());
+	}
 
-	ImGui::BeginDisabled(jidx == 0);
-		ImGui::SeparatorText("Main engine control");
-		DWORD &thaxis = g_pOrbiter->Cfg()->CfgJoystickPrm.ThrottleAxis;
+	oplat::JoystickRaw raw;
+	bool active = input->GetJoystickRaw(raw);
+	static const char *axisname[oplat::JOY_NAXIS] = { "X (roll)", "Y (pitch)", "Z", "RX", "RY", "RZ (yaw)", "Slider 0", "Slider 1" };
+	if (active) {
+		ImGui::SeparatorText("Test");
+		for (int i = 0; i < oplat::JOY_NAXIS; i++) {
+			if (!raw.hasAxis[i]) continue;
+			ImGui::ProgressBar(raw.known[i] ? 0.5f * (raw.axis[i] + 1.0f) : 0.5f, ImVec2(ImGui::GetContentRegionAvail().x * 0.6f, 0.0f),
+				raw.known[i] ? "" : "move it");
+			ImGui::SameLine();
+			ImGui::TextUnformatted(axisname[i]);
+		}
+		std::string down;
+		for (int i = 0; i < raw.nButtons; i++)
+			if (raw.buttons[i]) down += " " + std::to_string(i + 1);
+		ImGui::Text("Buttons pressed:%s", down.empty() ? " none" : down.c_str());
+		if (raw.nPOV) {
+			if (raw.pov[0] < 0) ImGui::TextUnformatted("Hat: centre");
+			else ImGui::Text("Hat: %d deg", raw.pov[0] / 100);
+		}
+	}
 
-		const char* axis[] = { "<Keyboard only>", "Z-axis", "Slider 0", "Slider 1" };
-		preview = axis[thaxis];
+	ImGui::SeparatorText("Main engine control");
+	static const struct { DWORD axis; const char *label; } throttle[] = {
+		{ JOYTHROTTLE_AUTO, "Automatic" }, { JOYTHROTTLE_NONE, "<Keyboard only>" }, { JOYTHROTTLE_Z, "Z-axis" },
+		{ JOYTHROTTLE_SLIDER0, "Slider 0" }, { JOYTHROTTLE_SLIDER1, "Slider 1" },
+		{ JOYTHROTTLE_RX, "RX-axis" }, { JOYTHROTTLE_RY, "RY-axis" }, { JOYTHROTTLE_RZ, "RZ-axis" }
+	};
+	const char *current = "";
+	for (auto &t : throttle)
+		if (t.axis == prm.ThrottleAxis) current = t.label;
+	if (ImGui::BeginAnimatedCombo("##joythaxis", current)) {
+		for (auto &t : throttle) {
+			const bool is_selected = prm.ThrottleAxis == t.axis;
+			if (ImGui::Selectable(t.label, is_selected)) {
+				prm.ThrottleAxis = t.axis;
+				g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
+			}
+			if (is_selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndAnimatedCombo();
+	}
+	ImGui::Checkbox("Ignore throttle setting on launch", &prm.bThrottleIgnore);
+	ImGui::Checkbox("Reverse throttle", &prm.bThrottleInvert);
+	ImGui::Checkbox("Reverse pitch", &prm.bPitchInvert);
 
-		if (ImGui::BeginAnimatedCombo("##joythaxis", preview)) {
-			for (int n = 0; n < IM_ARRAYSIZE(axis); n++) {
-				const bool is_selected = (thaxis == n);
-				if (ImGui::Selectable(axis[n], is_selected)) {
-					thaxis = n;
-					g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
-				}
+	ImGui::SeparatorText("Calibration");
+	ImGui::SliderInt("Saturation", &prm.ThrottleSaturation, 0, 10000);
+	ImGui::SliderInt("Deadzone", &prm.Deadzone, 0, 10000);
 
+	ImGui::SeparatorText("Buttons");
+	int nbutton = active ? std::min(raw.nButtons, JOYBUTTON_COUNT) : 12;
+	for (int i = 0; i < nbutton; i++) {
+		ImGui::PushID(i);
+		bool pressed = active && raw.buttons[i];
+		if (pressed) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+		if (ImGui::BeginCombo("##func", Keymap::ButtonLabel(prm.Button[i]).c_str(), ImGuiComboFlags_HeightLarge)) {
+			for (int func : Keymap::ButtonFunctions()) {
+				bool is_selected = func == prm.Button[i];
+				ImGui::PushID(func);
+				if (ImGui::Selectable(Keymap::ButtonLabel(func).c_str(), is_selected)) prm.Button[i] = func;
+				ImGui::PopID();
 				if (is_selected)
 					ImGui::SetItemDefaultFocus();
 			}
-			ImGui::EndAnimatedCombo();
+			ImGui::EndCombo();
 		}
-		ImGui::Checkbox("Ignore throttle setting on launch", &g_pOrbiter->Cfg()->CfgJoystickPrm.bThrottleIgnore);
-
-		ImGui::SeparatorText("Calibration");
-		if(ImGui::SliderInt("Saturation", &g_pOrbiter->Cfg()->CfgJoystickPrm.ThrottleSaturation, 0, 10000))
-			g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
-		if(ImGui::SliderInt("Deadzone", &g_pOrbiter->Cfg()->CfgJoystickPrm.Deadzone, 0, 10000))
-			g_pOrbiter->OnOptionChanged(OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
-
-	ImGui::EndDisabled();
+		if (pressed) ImGui::PopStyleColor();
+		ImGui::SameLine();
+		ImGui::Text("Button %d", i + 1);
+		ImGui::PopID();
+	}
 }
 void DlgOptions::DrawCelSphere()
 {

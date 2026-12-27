@@ -1,91 +1,60 @@
 #import <Foundation/Foundation.h>
 #import <IOKit/hid/IOHIDManager.h>
-#include "OrbiterJoystick.h"
+#include "joystick_core.h"
 #include <mutex>
-#include <algorithm>
 
 namespace {
 
-struct Element {
-	IOHIDElementRef ref;
-	int kind;
-	int index;
-	CFIndex min, max;
-};
-
-enum { EL_AXIS, EL_HAT, EL_BUTTON };
-
 struct Device {
 	IOHIDDeviceRef ref;
-	std::string name;
-	std::vector<Element> elements;
+	oplat::JoystickInfo info;
+	std::vector<IOHIDElementRef> elements;
+	std::vector<oplat::JoyElement> map;
 	oplat::JoystickRaw state;
 };
+
+// Device changes are delivered only when we ask for them, on the main thread
+const CFStringRef RUNLOOP_MODE = CFSTR("OrbiterJoystick");
 
 IOHIDManagerRef g_manager = nullptr;
 std::vector<Device> g_devices;
 int g_open = -1;
+int g_generation = 0;
 std::mutex g_lock;
 
 std::string DeviceName(IOHIDDeviceRef d)
 {
 	CFTypeRef p = IOHIDDeviceGetProperty(d, CFSTR(kIOHIDProductKey));
 	if (p && CFGetTypeID(p) == CFStringGetTypeID()) {
-		char buf[256];
-		if (CFStringGetCString((CFStringRef)p, buf, sizeof(buf), kCFStringEncodingUTF8)) return buf;
+		NSString *s = [(__bridge NSString *)p stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+		if (s.length) return s.UTF8String;
 	}
 	return "Game controller";
+}
+
+unsigned DeviceNumber(IOHIDDeviceRef d, CFStringRef key)
+{
+	CFTypeRef p = IOHIDDeviceGetProperty(d, key);
+	int n = 0;
+	if (p && CFGetTypeID(p) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)p, kCFNumberIntType, &n);
+	return (unsigned)n;
 }
 
 void CollectElements(Device &dev)
 {
 	CFArrayRef els = IOHIDDeviceCopyMatchingElements(dev.ref, nullptr, kIOHIDOptionsTypeNone);
 	if (!els) return;
-	int nbutton = 0, nhat = 0, nslider = 0;
-	bool axisUsed[8] = {};
+	std::vector<oplat::HidElement> hid;
 	for (CFIndex i = 0; i < CFArrayGetCount(els); i++) {
 		IOHIDElementRef e = (IOHIDElementRef)CFArrayGetValueAtIndex(els, i);
 		IOHIDElementType t = IOHIDElementGetType(e);
 		if (t != kIOHIDElementTypeInput_Misc && t != kIOHIDElementTypeInput_Button && t != kIOHIDElementTypeInput_Axis) continue;
-		uint32_t page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e);
-		Element el{e, -1, -1, IOHIDElementGetLogicalMin(e), IOHIDElementGetLogicalMax(e)};
-		if (page == kHIDPage_Button) {
-			if (nbutton < 128) { el.kind = EL_BUTTON; el.index = nbutton++; }
-		} else if (page == kHIDPage_GenericDesktop) {
-			switch (usage) {
-			case kHIDUsage_GD_X: el.kind = EL_AXIS; el.index = oplat::JOY_X; break;
-			case kHIDUsage_GD_Y: el.kind = EL_AXIS; el.index = oplat::JOY_Y; break;
-			case kHIDUsage_GD_Z: el.kind = EL_AXIS; el.index = oplat::JOY_Z; break;
-			case kHIDUsage_GD_Rx: el.kind = EL_AXIS; el.index = oplat::JOY_RX; break;
-			case kHIDUsage_GD_Ry: el.kind = EL_AXIS; el.index = oplat::JOY_RY; break;
-			case kHIDUsage_GD_Rz: el.kind = EL_AXIS; el.index = oplat::JOY_RZ; break;
-			case kHIDUsage_GD_Slider: case kHIDUsage_GD_Dial: case kHIDUsage_GD_Wheel:
-				if (nslider < 2) { el.kind = EL_AXIS; el.index = oplat::JOY_SLIDER0 + nslider++; }
-				break;
-			case kHIDUsage_GD_Hatswitch:
-				if (nhat < 4) { el.kind = EL_HAT; el.index = nhat++; }
-				break;
-			}
-		} else if (page == kHIDPage_Simulation) {
-			switch (usage) {
-			case kHIDUsage_Sim_Throttle: case kHIDUsage_Sim_Accelerator:
-				if (nslider < 2) { el.kind = EL_AXIS; el.index = oplat::JOY_SLIDER0 + nslider++; }
-				break;
-			case kHIDUsage_Sim_Rudder:
-				if (!axisUsed[oplat::JOY_RZ]) { el.kind = EL_AXIS; el.index = oplat::JOY_RZ; }
-				break;
-			}
-		}
-		if (el.kind == EL_AXIS) {
-			if (axisUsed[el.index]) continue;
-			axisUsed[el.index] = true;
-			dev.state.hasAxis[el.index] = true;
-		}
-		if (el.kind >= 0) dev.elements.push_back(el);
+		dev.elements.push_back(e);
+		hid.push_back({ IOHIDElementGetUsagePage(e), IOHIDElementGetUsage(e),
+			(long)IOHIDElementGetLogicalMin(e), (long)IOHIDElementGetLogicalMax(e), (int)IOHIDElementGetReportSize(e) });
 	}
-	dev.state.nButtons = nbutton;
-	dev.state.nPOV = nhat;
-	CFRelease(els);
+	dev.map = oplat::MapJoystick(hid, dev.state);
+	CFRelease(els); // the device keeps its elements
 }
 
 void DeviceAdded(void *, IOReturn, void *, IOHIDDeviceRef d)
@@ -93,9 +62,17 @@ void DeviceAdded(void *, IOReturn, void *, IOHIDDeviceRef d)
 	std::lock_guard<std::mutex> lk(g_lock);
 	for (auto &dev : g_devices)
 		if (dev.ref == d) return;
-	Device dev{d, DeviceName(d), {}, {}};
+	Device dev;
+	dev.ref = d;
+	dev.info.name = DeviceName(d);
+	dev.info.type = dev.state.type = oplat::JoystickType(
+		DeviceNumber(d, CFSTR(kIOHIDPrimaryUsagePageKey)), DeviceNumber(d, CFSTR(kIOHIDPrimaryUsageKey)));
 	CollectElements(dev);
+	bool usable = dev.state.nButtons > 0 || dev.state.nPOV > 0;
+	for (bool b : dev.state.hasAxis) usable = usable || b;
+	if (!usable) return;
 	g_devices.push_back(dev);
+	g_generation++;
 }
 
 void DeviceRemoved(void *, IOReturn, void *, IOHIDDeviceRef d)
@@ -106,60 +83,64 @@ void DeviceRemoved(void *, IOReturn, void *, IOHIDDeviceRef d)
 			if (g_open == (int)i) g_open = -1;
 			else if (g_open > (int)i) g_open--;
 			g_devices.erase(g_devices.begin() + i);
+			g_generation++;
 			return;
 		}
 	}
-}
-
-CFDictionaryRef Match(uint32_t page, uint32_t usage)
-{
-	NSDictionary *d = @{ @kIOHIDDeviceUsagePageKey: @(page), @kIOHIDDeviceUsageKey: @(usage) };
-	return (__bridge_retained CFDictionaryRef)d;
 }
 
 void EnsureManager()
 {
 	if (g_manager) return;
 	g_manager = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
-	CFDictionaryRef m[] = {
-		Match(kHIDPage_GenericDesktop, kHIDUsage_GD_Joystick),
-		Match(kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad),
-		Match(kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController),
-	};
-	CFArrayRef arr = CFArrayCreate(kCFAllocatorDefault, (const void **)m, 3, &kCFTypeArrayCallBacks);
-	IOHIDManagerSetDeviceMatchingMultiple(g_manager, arr);
-	CFRelease(arr);
-	for (auto d : m) CFRelease(d);
+	NSArray *match = @[
+		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop), @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_Joystick) },
+		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop), @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_GamePad) },
+		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop), @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_MultiAxisController) },
+		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_Simulation) },
+	];
+	IOHIDManagerSetDeviceMatchingMultiple(g_manager, (__bridge CFArrayRef)match);
 	IOHIDManagerRegisterDeviceMatchingCallback(g_manager, DeviceAdded, nullptr);
 	IOHIDManagerRegisterDeviceRemovalCallback(g_manager, DeviceRemoved, nullptr);
-	IOHIDManagerScheduleWithRunLoop(g_manager, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
-	IOHIDManagerOpen(g_manager, kIOHIDOptionsTypeNone);
-	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+	IOHIDManagerScheduleWithRunLoop(g_manager, CFRunLoopGetMain(), RUNLOOP_MODE);
+	IOReturn rc = IOHIDManagerOpen(g_manager, kIOHIDOptionsTypeNone);
+	if (rc != kIOReturnSuccess) NSLog(@"Joystick: cannot open the HID manager (0x%08x)", rc);
+	CFRunLoopRunInMode(RUNLOOP_MODE, 0.05, false);
+}
+
+void Update()
+{
+	EnsureManager();
+	if (![NSThread isMainThread]) return;
+	while (CFRunLoopRunInMode(RUNLOOP_MODE, 0, true) == kCFRunLoopRunHandledSource) {}
 }
 
 }
 
 namespace oplat {
 
-std::vector<std::string> EnumerateJoysticks()
+std::vector<JoystickInfo> EnumerateJoysticks()
 {
-	EnsureManager();
+	Update();
 	std::lock_guard<std::mutex> lk(g_lock);
-	std::vector<std::string> names;
-	for (auto &d : g_devices) names.push_back(d.name);
-	return names;
+	std::vector<JoystickInfo> list;
+	for (auto &d : g_devices) list.push_back(d.info);
+	return list;
+}
+
+int JoystickGeneration()
+{
+	Update();
+	std::lock_guard<std::mutex> lk(g_lock);
+	return g_generation;
 }
 
 bool OpenJoystick(int index)
 {
-	EnsureManager();
+	Update();
 	std::lock_guard<std::mutex> lk(g_lock);
-	if (index < 0 || index >= (int)g_devices.size()) {
-		g_open = -1;
-		return false;
-	}
-	g_open = index;
-	return true;
+	g_open = (index >= 0 && index < (int)g_devices.size()) ? index : -1;
+	return g_open >= 0;
 }
 
 void CloseJoystick()
@@ -168,35 +149,29 @@ void CloseJoystick()
 	g_open = -1;
 }
 
+int CurrentJoystick()
+{
+	std::lock_guard<std::mutex> lk(g_lock);
+	return g_open;
+}
+
 bool PollJoystick(JoystickRaw &out)
 {
 	std::lock_guard<std::mutex> lk(g_lock);
-	if (g_open < 0 || g_open >= (int)g_devices.size()) return false;
+	if (g_open < 0) return false;
 	Device &dev = g_devices[g_open];
-	JoystickRaw &s = dev.state;
-	for (int i = 0; i < 4; i++) s.pov[i] = -1;
-	for (auto &el : dev.elements) {
+	std::vector<HidValue> values(dev.elements.size());
+	for (size_t i = 0; i < values.size(); i++) {
+		values[i] = { false, 0 };
+		if (dev.map[i].kind == JoyElement::NONE) continue;
 		IOHIDValueRef v = nullptr;
-		if (IOHIDDeviceGetValue(dev.ref, el.ref, &v) != kIOReturnSuccess || !v) continue;
-		CFIndex iv = IOHIDValueGetIntegerValue(v);
-		switch (el.kind) {
-		case EL_AXIS: {
-			double range = (double)(el.max - el.min);
-			s.axis[el.index] = range > 0 ? (float)(2.0 * (iv - el.min) / range - 1.0) : 0.0f;
-			break;
-		}
-		case EL_HAT: {
-			CFIndex n = el.max - el.min + 1;
-			CFIndex pos = iv - el.min;
-			if (pos >= 0 && pos < n && (n == 8 || n == 4)) s.pov[el.index] = (int)(pos * 36000 / n);
-			break;
-		}
-		case EL_BUTTON:
-			s.buttons[el.index] = iv ? 0x80 : 0;
-			break;
-		}
+		if (IOHIDDeviceGetValue(dev.ref, dev.elements[i], &v) != kIOReturnSuccess || !v) continue;
+		// The time is 0 until the device reports the element: a joystick at rest can
+		// stay silent, and its axes must not read as fully to one side
+		values[i] = { IOHIDValueGetTimeStamp(v) != 0, (long)IOHIDValueGetIntegerValue(v) };
 	}
-	out = s;
+	DecodeJoystick(dev.map, values, dev.state);
+	out = dev.state;
 	return true;
 }
 

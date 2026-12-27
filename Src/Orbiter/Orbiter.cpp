@@ -393,9 +393,6 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 
 	if (FAILED (hr = pDI->Create ())) return hr;
 
-	// validate configuration
-	if (pConfig->CfgJoystickPrm.Joy_idx > GetInput()->NumJoysticks()) pConfig->CfgJoystickPrm.Joy_idx = 0;
-
 	keymap.Load (pConfig->CfgUIPrm.KeyPreset, "keymap.cfg");
 
     pState = new State(); TRACENEW
@@ -706,8 +703,8 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		}
 
 		// Create joystick device
-		if (pDI->CreateJoyDevice ())
-			plZ4 = 1; // invalidate
+		plZ4 = 1; // invalidate
+		pDI->CreateJoyDevice ();
 	}
 
 	if (gclient) {
@@ -832,13 +829,6 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 
 	if (m_pConsole)
 		m_pConsole->EchoIntro();
-
-	// suppress throttle update on launch
-	if (pDI->joyprop.bThrottle && pCfg->CfgJoystickPrm.bThrottleIgnore) {
-		JoyState js;
-		if (pDI->PollJoystick(&js))
-			plZ4 = pDI->ThrottleValue(js) >> 3;
-	}
 
 	return hRenderWnd;
 }
@@ -1870,6 +1860,12 @@ HRESULT Orbiter::UserInput ()
 	if ((g_input && g_input->IsActive()) ||
 	    (g_select && g_select->IsActive())) skipkbd = true;
 
+	// joystick buttons request the same functions as keys
+	JoyState js;
+	bool bJoy = pDI->PollJoystick (&js);
+	keymap.ReleaseButtons ();
+	if (bJoy && !skipkbd) UserJoyInput_Buttons (&js);
+
 	if (pDI->HasKeyboard()) {
 		ImGuiIO& io = ImGui::GetIO();
 
@@ -1906,8 +1902,7 @@ HRESULT Orbiter::UserInput ()
 	for (i = 0; i < 15; i++) ctrlTotal[i] = ctrlKeyboard[i]; // update attitude requests
 
 	// joystick input
-	JoyState js;
-	if (pDI->PollJoystick (&js)) {
+	if (bJoy) {
 		UserJoyInput_System (&js);                  // general joystick functions
 		if (bRunning) UserJoyInput_OnRunning (&js); // joystick vessel control functions
 		for (i = 0; i < 15; i++) ctrlTotal[i] += ctrlJoystick[i]; // update thrust requests
@@ -2242,6 +2237,40 @@ void Orbiter::KbdInputBuffered_OnRunning (char *kstate, const std::vector<KeyEve
 }
 
 //-----------------------------------------------------------------------------
+// Name: UserJoyInput_Buttons ()
+// Desc: Joystick button functions
+//-----------------------------------------------------------------------------
+void Orbiter::UserJoyInput_Buttons (JoyState *js)
+{
+	for (int i = 0; i < JOYBUTTON_COUNT; i++) {
+		if (!js->rgbButtons[i]) continue;
+		int button = pConfig->CfgJoystickPrm.Button[i];
+		char kstate[256] = {0};
+		if (button == JOYBTN_BRAKES) {
+			keymap.HoldButton (OAPI_LKEY_WheelbrakeLeft);
+			keymap.HoldButton (OAPI_LKEY_WheelbrakeRight);
+		} else if (button > 0 && button <= LKEY_COUNT) {
+			keymap.HoldButton (button-1);
+			if (js->pressed[i]) {
+				std::vector<KeyEvent> ev = { { Keymap::ButtonEvent (button-1), true } };
+				KbdInputBuffered_System (kstate, ev);
+				if (bRunning) KbdInputBuffered_OnRunning (kstate, ev);
+			}
+		} else if ((button & 0x10000) && js->pressed[i]) {
+			// A key for the spacecraft, also if the key map uses it for something else
+			DWORD key = button & 0xFF;
+			kstate[key] = (char)0x80;
+			if (button & KMOD_CTRL)  kstate[OAPI_KEY_LCONTROL] = (char)0x80;
+			if (button & KMOD_SHIFT) kstate[OAPI_KEY_LSHIFT] = (char)0x80;
+			if (button & KMOD_ALT)   kstate[OAPI_KEY_LALT] = (char)0x80;
+			std::vector<KeyEvent> ev = { { key, true } };
+			BroadcastBufferedKeyboardEvent (kstate, ev);
+			if (bRunning && ev[0].down) g_focusobj->ConsumeBufferedKey (key, true, kstate);
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Name: UserJoyInput_System ()
 // Desc: General user joystick input (also functional when paused)
 //-----------------------------------------------------------------------------
@@ -2250,7 +2279,7 @@ void Orbiter::UserJoyInput_System (JoyState *js)
 	if (LOWORD (js->rgdwPOV[0]) != 0xFFFF) {
 		DWORD dir = js->rgdwPOV[0];
 		if (g_camera->IsExternal()) {  // use the joystick's coolie hat to rotate external camera
-			if (js->rgbButtons[2]) { // shift instrument panel
+			if (js->bShift) { // shift instrument panel
 				if      (dir <  5000 || dir > 31000) g_camera->Rotate (0,  td.SysDT);
 				else if (dir > 13000 && dir < 23000) g_camera->Rotate (0, -td.SysDT);
 				if      (dir >  4000 && dir < 14000) g_camera->Rotate (-td.SysDT, 0);
@@ -2262,7 +2291,7 @@ void Orbiter::UserJoyInput_System (JoyState *js)
 				else if (dir > 22000 && dir < 32000) g_camera->AddPhi   (-td.SysDT);
 			}
 		} else { // internal view
-			if (js->rgbButtons[2]) { // shift instrument panel
+			if (js->bShift) { // shift instrument panel
 				if      (dir <  5000 || dir > 31000) g_pane->ShiftPanel (0.0,  td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
 				else if (dir > 13000 && dir < 23000) g_pane->ShiftPanel (0.0, -td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed);
 				if      (dir >  4000 && dir < 14000) g_pane->ShiftPanel (-td.SysDT*pConfig->CfgLogicPrm.PanelScrollSpeed, 0.0);
@@ -2285,7 +2314,7 @@ void Orbiter::UserJoyInput_OnRunning (JoyState *js)
 {
 	if (bEnableAtt) {
 		if (js->lX) {
-			if (js->rgbButtons[2]) { // emulate rudder control
+			if (js->bShift) { // emulate rudder control
 				if (js->lX > 0) ctrlJoystick[THGROUP_ATT_YAWRIGHT] =   js->lX;
 				else            ctrlJoystick[THGROUP_ATT_YAWLEFT]  =  -js->lX;
 			} else {                 // rotation (bank)
@@ -2303,8 +2332,13 @@ void Orbiter::UserJoyInput_OnRunning (JoyState *js)
 		}
 	}
 
-	if (pDI->joyprop.bThrottle) { // main thrusters via throttle control
-		long lZ4 = pDI->ThrottleValue(*js) >> 3;
+	if (js->bThrottle) { // main thrusters via throttle control
+		long lZ4 = js->lThrottle >> 3;
+		if (pDI->joyprop.bSync) { // keep the engine setting until the user moves the throttle
+			pDI->joyprop.bSync = false;
+			plZ4 = lZ4;
+			ignorefirst = true;
+		}
 		if (lZ4 != plZ4) {
 			if (ignorefirst) {
 				if (abs(lZ4-plZ4) > 10) ignorefirst = false;

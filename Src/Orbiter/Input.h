@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include "OrbiterJoystick.h"
 
 class Orbiter;
 
@@ -20,6 +21,10 @@ struct JoyState {
 	LONG rglSlider[2];
 	DWORD rgdwPOV[4];
 	BYTE rgbButtons[128];
+	BYTE pressed[128];	// buttons that went down since the last poll
+	bool bShift;		// a button with the shift function is held down
+	bool bThrottle;		// lThrottle is valid
+	LONG lThrottle;		// -1000 (full) .. 0 (idle)
 };
 
 struct KeyEvent {
@@ -49,21 +54,30 @@ public:
 	void TakeKeyEvents (std::vector<KeyEvent> &events);
 
 	std::vector<std::string> Joysticks () const;
-	DWORD NumJoysticks () const { return (DWORD)Joysticks().size(); }
+	// names of the connected joysticks
+
+	std::string JoystickName () const { return m_bJoy ? m_joyName : ""; }
+	// name of the joystick in use, or ""
 
 	void OptionChanged (DWORD cat, DWORD item);
 
 	bool PollJoystick (JoyState *js);
-	LONG ThrottleValue (const JoyState &js) const;
+
+	bool GetJoystickRaw (oplat::JoystickRaw &raw) const;
+	// current state without dead zone, for display
 
 	struct JoyProp {
-		bool bThrottle;
+		bool bThrottle;		// the joystick has a throttle
 		bool bRudder;
-		int ThrottleAxis;
+		int ThrottleAxis;	// oplat::JoyAxis
+		bool bSync;			// do not use the throttle until it is moved
 	};
 
 protected:
 	HRESULT SetJoystickProperties ();
+
+	void SelectJoystick ();
+	// Open the joystick the user wants. Call when devices or settings changed.
 
 private:
 	Orbiter *orbiter;
@@ -71,6 +85,10 @@ private:
 	HWND m_hWnd;
 	bool m_bKbd;
 	bool m_bJoy;
+	bool m_bJoyEnabled;	// joystick input is requested (a render window exists)
+	int m_joyGeneration;
+	std::string m_joyName;
+	std::vector<BYTE> m_joyButtons; // previous state, empty after a joystick was opened
 };
 
 #endif // !__INPUT_H

@@ -76,8 +76,15 @@ add_core_test_file(Orbiter.Log
 )
 add_core_test_file(Orbiter.Config
 	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Config.cpp
+	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Keymap.cpp
 	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Vecmat.cpp
 )
+add_core_test_file(Orbiter.Joystick
+	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Config.cpp
+	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Keymap.cpp
+	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Vecmat.cpp
+)
+target_include_directories(Orbiter.Joystick PRIVATE ${ORBITER_SOURCE_ROOT_DIR}/Src/Platform)
 add_core_test_file(Orbiter.Keymap
 	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Keymap.cpp
 	${ORBITER_SOURCE_ROOT_DIR}/Src/Orbiter/Config.cpp
@@ -114,6 +121,19 @@ if (BUILD_ORBITER_SERVER)
 	endforeach()
 
 endif()
+
+# The complete simulator with a joystick that exists only in software
+add_library(fakejoystick SHARED fakejoystick.c)
+target_link_libraries(fakejoystick "-framework CoreFoundation" "-framework IOKit")
+add_test(
+	NAME Scenario.Joystick
+	COMMAND $<TARGET_FILE:Orbiter> --hidden --cfgreadonly --plugin=MetalClient "--scenariox=Tests/Joystick/Joystick" "--maxsystime=50"
+	WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+)
+set_tests_properties(Scenario.Joystick PROPERTIES
+	TIMEOUT 60
+	ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:fakejoystick>;ORBITER_FAKEJOYSTICK=${CMAKE_CURRENT_BINARY_DIR}/joystick.txt"
+)
 
 add_executable(Metal9.Device Metal9.Device.cpp)
 set_target_properties(Metal9.Device PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}" OUTPUT_NAME "Metal9.Device.test")

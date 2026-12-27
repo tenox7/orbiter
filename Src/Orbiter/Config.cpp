@@ -16,6 +16,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "Config.h"
+#include "Keymap.h"
 #include "Astro.h"
 #include "Log.h"
 #include "VectorMap.h"
@@ -195,11 +196,23 @@ CFG_DEVPRM CfgDevPrm_default = {
 };
 
 CFG_JOYSTICKPRM CfgJoystickPrm_default = {
-	0,			// Joy_idx (joystick device index, 0=disabled)
+	"auto",		// Device (use the joystick that is connected)
 	2500,		// Deadzone (neutralise joystick axes within 20% of central position)
-	1,			// ThrottleAxis (z-axis by default)
+	JOYTHROTTLE_AUTO, // ThrottleAxis (depends on the joystick)
 	9500,		// ThrottleSaturation (saturate throttle at the last 5% each end)
-	true		// bThrottleIgnore (ignore throttle setting on simulation start)
+	true,		// bThrottleIgnore (ignore throttle setting on simulation start)
+	false,		// bThrottleInvert
+	false,		// bPitchInvert
+	{			// Button (functions of the joystick buttons)
+		JOYBTN_BRAKES,
+		JOYBTN_LKEY(OAPI_LKEY_RCSMode),
+		JOYBTN_SHIFT,
+		JOYBTN_LKEY(OAPI_LKEY_NMKillrot),
+		JOYBTN_KEY(OAPI_KEY_G), // landing gear
+		JOYBTN_LKEY(OAPI_LKEY_HUDMode),
+		JOYBTN_LKEY(OAPI_LKEY_ToggleCamInternal),
+		JOYBTN_LKEY(OAPI_LKEY_CockpitResetCam)
+	}
 };
 
 CFG_UIPRM CfgUIPrm_default = {
@@ -560,15 +573,22 @@ bool Config::Read(std::istream &is)
 	if (GetInt (is, "WindowHeight", i)) CfgDevPrm.WinH = (DWORD)i;
 
 	// Joystick information
-	if (GetInt (is, "JoystickIndex", i))
-		CfgJoystickPrm.Joy_idx = (DWORD)i;
+	GetString (is, "JoystickDevice", CfgJoystickPrm.Device, sizeof(CfgJoystickPrm.Device));
 	if (GetInt (is, "JoystickThrottleAxis", i))
-		CfgJoystickPrm.ThrottleAxis = max (0, min (3, i));
+		CfgJoystickPrm.ThrottleAxis = max (0, min (JOYTHROTTLE_COUNT-1, i));
 	if (GetInt (is, "JoystickThrottleSaturation", i))
 		CfgJoystickPrm.ThrottleSaturation = max (0, min (10000, i));
 	if (GetInt (is, "JoystickDeadzone", i))
 		CfgJoystickPrm.Deadzone = max (0, min (10000, i));
 	GetBool (is, "IgnoreThrottleOnStart", CfgJoystickPrm.bThrottleIgnore);
+	GetBool (is, "JoystickThrottleInvert", CfgJoystickPrm.bThrottleInvert);
+	GetBool (is, "JoystickPitchInvert", CfgJoystickPrm.bPitchInvert);
+	for (i = 0; i < JOYBUTTON_COUNT; i++) {
+		char label[32], func[64];
+		snprintf (label, sizeof(label), "JoystickButton%02d", i+1); // 2 digits: GetString accepts longer names
+		if (GetString (is, label, func, sizeof(func)))
+			Keymap::ButtonFromStr (func, CfgJoystickPrm.Button[i]);
+	}
 
 	// planet render parameters
 	if (GetInt (is, "PlanetPreloadMode", i))
@@ -1270,8 +1290,8 @@ bool Config::Write(std::ostream &os) const
 
 	if (memcmp (&CfgJoystickPrm, &CfgJoystickPrm_default, sizeof(CFG_JOYSTICKPRM)) || bEchoAll) {
 		os << "\n; === Joystick parameters ===\n";
-		if (CfgJoystickPrm.Joy_idx != CfgJoystickPrm_default.Joy_idx || bEchoAll)
-			os << "JoystickIndex = " << CfgJoystickPrm.Joy_idx << '\n';
+		if (strcmp (CfgJoystickPrm.Device, CfgJoystickPrm_default.Device) || bEchoAll)
+			os << "JoystickDevice = " << CfgJoystickPrm.Device << '\n';
 		if (CfgJoystickPrm.ThrottleAxis != CfgJoystickPrm_default.ThrottleAxis || bEchoAll)
 			os << "JoystickThrottleAxis = " << CfgJoystickPrm.ThrottleAxis << '\n';
 		if (CfgJoystickPrm.ThrottleSaturation != CfgJoystickPrm_default.ThrottleSaturation || bEchoAll)
@@ -1280,6 +1300,13 @@ bool Config::Write(std::ostream &os) const
 			os << "JoystickDeadzone = " << CfgJoystickPrm.Deadzone << '\n';
 		if (CfgJoystickPrm.bThrottleIgnore != CfgJoystickPrm_default.bThrottleIgnore || bEchoAll)
 			os << "IgnoreThrottleOnStart = " << BoolStr (CfgJoystickPrm.bThrottleIgnore) << '\n';
+		if (CfgJoystickPrm.bThrottleInvert != CfgJoystickPrm_default.bThrottleInvert || bEchoAll)
+			os << "JoystickThrottleInvert = " << BoolStr (CfgJoystickPrm.bThrottleInvert) << '\n';
+		if (CfgJoystickPrm.bPitchInvert != CfgJoystickPrm_default.bPitchInvert || bEchoAll)
+			os << "JoystickPitchInvert = " << BoolStr (CfgJoystickPrm.bPitchInvert) << '\n';
+		for (int i = 0; i < JOYBUTTON_COUNT; i++)
+			if (CfgJoystickPrm.Button[i] != CfgJoystickPrm_default.Button[i] || bEchoAll)
+				os << "JoystickButton" << (i < 9 ? "0" : "") << i+1 << " = " << Keymap::ButtonToStr (CfgJoystickPrm.Button[i]) << '\n';
 	}
 
 	if (memcmp (&CfgUIPrm, &CfgUIPrm_default, sizeof(CFG_UIPRM)) || bEchoAll) {

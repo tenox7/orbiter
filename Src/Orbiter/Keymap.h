@@ -24,6 +24,13 @@
 #define KMOD_CAPS   0x4000
 
 #include <string>
+#include <vector>
+
+// Functions of a joystick button (0: none)
+#define JOYBTN_LKEY(lfunc) ((lfunc)+1)		// a logical function (OAPI_LKEY_xxx)
+#define JOYBTN_SHIFT       0x1000			// while held, roll is yaw and the hat scrolls the panel
+#define JOYBTN_BRAKES      0x1001			// both wheel brakes
+#define JOYBTN_KEY(key)    (0x10000|(key))	// a key (with modifiers) for the spacecraft
 
 enum KeyPreset {
 	KEYPRESET_ORBITER = 0,
@@ -48,6 +55,23 @@ public:
 	static std::string FuncLabel (int lfunc);
 	std::string KeyLabel (int lfunc) const;
 
+	static std::string ButtonLabel (int button);
+	// description of a joystick button function
+
+	static std::string ButtonToStr (int button);
+	static bool ButtonFromStr (const char *str, int &button);
+	// joystick button function to and from its name in the configuration file
+
+	static const std::vector<int> &ButtonFunctions ();
+	// all joystick button functions the user can select
+
+	static DWORD ButtonEvent (int lfunc) { return 0x10000 + lfunc; }
+	// key event for a logical function that is requested with a joystick button
+
+	void ReleaseButtons () { held.assign (LKEY_COUNT, false); }
+	void HoldButton (int lfunc) { held[lfunc] = true; }
+	// logical functions that are active because a joystick button is held down
+
 	bool IsFlightKey (DWORD key, char *kstate) const;
 
 	bool SplitRCS () const;
@@ -70,12 +94,15 @@ private:
 	bool IsMatchingModifier (char *kstate, WORD key) const;
 	bool IsFlightFunc (int lfunc) const;
 
-	bool ScanStr (char *cbuf, WORD &key) const;
-	char *PrintStr (char *cbuf, WORD &key) const;
+	static bool ScanStr (char *cbuf, WORD &key);
+	static char *PrintStr (char *cbuf, WORD key);
+	static std::string ChordLabel (WORD key);
 
 	WORD func[LKEY_COUNT];
 	// list of logical function keys
 	// LOBYTE: key id; HIBYTE: modifier (see modifier list)
+
+	std::vector<bool> held;
 };
 
 #endif // !__KEYMAP_H

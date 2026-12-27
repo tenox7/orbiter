@@ -218,12 +218,22 @@ struct CFG_DEVPRM {
 	DWORD  WinH;				// window height (pixel) for windowed mode
 };
 
+enum {
+	JOYTHROTTLE_NONE, JOYTHROTTLE_Z, JOYTHROTTLE_SLIDER0, JOYTHROTTLE_SLIDER1, JOYTHROTTLE_AUTO,
+	JOYTHROTTLE_RX, JOYTHROTTLE_RY, JOYTHROTTLE_RZ, JOYTHROTTLE_COUNT
+};
+
+const int JOYBUTTON_COUNT = 32;	// number of joystick buttons that can have a function
+
 struct CFG_JOYSTICKPRM {
-	DWORD  Joy_idx;				// joystick device index (0=disabled)
+	char   Device[128];			// joystick device: name, "auto" or "none"
 	int    Deadzone;			// central deadzone range for all axes (0-10000)
-	DWORD  ThrottleAxis;		// joystick throttle axis (0=none, 1=z-axis, 2=slider 0, 3=slider 1)
+	DWORD  ThrottleAxis;		// joystick throttle axis (JOYTHROTTLE_xxx)
 	int    ThrottleSaturation;	// saturation level for joystick throttle control (0-10000)
 	bool   bThrottleIgnore;		// ignore joystick throttle setting on start
+	bool   bThrottleInvert;		// reverse the throttle axis
+	bool   bPitchInvert;		// reverse the pitch axis
+	int    Button[JOYBUTTON_COUNT]; // button functions (see Keymap::ButtonLabel)
 };
 
 struct CFG_UIPRM {              // user interface options

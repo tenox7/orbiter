@@ -287,6 +287,7 @@ static const KeyOverride macPreset[] = {
 
 Keymap::Keymap ()
 {
+	ReleaseButtons ();
 	SetDefault ();
 }
 
@@ -326,7 +327,11 @@ std::string Keymap::FuncLabel (int lfunc)
 
 std::string Keymap::KeyLabel (int lfunc) const
 {
-	WORD key = func[lfunc];
+	return ChordLabel (func[lfunc]);
+}
+
+std::string Keymap::ChordLabel (WORD key)
+{
 	WORD kbase = key & 0x00ff;
 	int i;
 	for (i = 0; i < NKEY; i++)
@@ -352,6 +357,77 @@ std::string Keymap::KeyLabel (int lfunc) const
 		if (name == p[0]) { name = p[1]; break; }
 	if (name.compare (0, 6, "NUMPAD") == 0) name = "Num " + name.substr (6);
 	return s + name;
+}
+
+static const struct {
+	int button;
+	const char *name;
+	const char *label;
+} buttonspec[] = {
+	{0,             "None",        "None"},
+	{JOYBTN_SHIFT,  "Shift",       "Shift (hold): roll -> yaw, hat -> scroll panel"},
+	{JOYBTN_BRAKES, "Wheelbrakes", "Wheel brakes (hold)"}
+};
+
+std::string Keymap::ButtonLabel (int button)
+{
+	for (auto &b : buttonspec)
+		if (b.button == button) return b.label;
+	if (button & 0x10000) {
+		std::string s = "Spacecraft key " + ChordLabel (button & 0xFFFF);
+		if (button == JOYBTN_KEY(OAPI_KEY_G)) s += " (landing gear)";
+		return s;
+	}
+	if (button > 0 && button <= LKEY_COUNT) return FuncLabel (button-1);
+	return "";
+}
+
+std::string Keymap::ButtonToStr (int button)
+{
+	char cbuf[256];
+	for (auto &b : buttonspec)
+		if (b.button == button) return b.name;
+	if (button & 0x10000) return std::string ("Key ") + PrintStr (cbuf, button & 0xFFFF);
+	if (button > 0 && button <= LKEY_COUNT) return lkeyspec[button-1].itemstr;
+	return buttonspec[0].name;
+}
+
+bool Keymap::ButtonFromStr (const char *str, int &button)
+{
+	for (auto &b : buttonspec)
+		if (!_stricmp (str, b.name)) {
+			button = b.button;
+			return true;
+		}
+	if (!_strnicmp (str, "Key ", 4)) {
+		char cbuf[256];
+		WORD key;
+		snprintf (cbuf, sizeof(cbuf), "%s", str+4);
+		if (!ScanStr (cbuf, key)) return false;
+		button = JOYBTN_KEY(key);
+		return true;
+	}
+	for (int i = 0; i < LKEY_COUNT; i++)
+		if (!_stricmp (str, lkeyspec[i].itemstr)) {
+			button = JOYBTN_LKEY(i);
+			return true;
+		}
+	return false;
+}
+
+const std::vector<int> &Keymap::ButtonFunctions ()
+{
+	static std::vector<int> list;
+	if (list.empty()) {
+		for (auto &b : buttonspec) list.push_back (b.button);
+		list.push_back (JOYBTN_KEY(OAPI_KEY_G)); // most wanted, so not only in the list of keys
+		for (int i = 0; i < LKEY_COUNT; i++) list.push_back (JOYBTN_LKEY(i));
+		for (int mod : {0, KMOD_CTRL})
+			for (auto &k : keyname)
+				if (strlen (k.name) == 1 && (mod || k.id != OAPI_KEY_G))
+					list.push_back (JOYBTN_KEY(k.id | mod));
+	}
+	return list;
 }
 
 bool Keymap::IsFlightFunc (int lfunc) const
@@ -408,6 +484,7 @@ bool Keymap::Read (const char *fname)
 
 bool Keymap::IsLogicalKey (char *kstate, int lfunc) const
 {
+	if (held[lfunc]) return true; // by a joystick button
 	// check key
 	if (!KEYDOWN (kstate, func[lfunc] & 0x00FF)) return false;
 	// check modifiers, if any
@@ -416,6 +493,10 @@ bool Keymap::IsLogicalKey (char *kstate, int lfunc) const
 
 bool Keymap::IsLogicalKey (DWORD &key, char *kstate, int lfunc, bool clearkey) const
 {
+	if (key == ButtonEvent (lfunc)) {
+		if (clearkey) key = 0;
+		return true;
+	}
 	// check key
 	if ((func[lfunc] & 0x00FFu) != key) return false;
 	// check modifiers, if any
@@ -470,7 +551,7 @@ bool Keymap::IsMatchingModifier (char *kstate, WORD key) const
 	return true;
 }
 
-bool Keymap::ScanStr (char *cbuf, WORD &key) const
+bool Keymap::ScanStr (char *cbuf, WORD &key)
 {
 	int i;
 	char *tok = strtok (cbuf, " ");
@@ -496,7 +577,7 @@ bool Keymap::ScanStr (char *cbuf, WORD &key) const
 	return true;
 }
 
-char *Keymap::PrintStr (char *cbuf, WORD &key) const
+char *Keymap::PrintStr (char *cbuf, WORD key)
 {
 	WORD i, kmod, kbase = key & 0x00ff;
 

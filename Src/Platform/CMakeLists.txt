@@ -4,6 +4,7 @@ add_library(OrbiterPlatform SHARED
 	moduleinfo.cpp
 	compat_thread.cpp
 	mac/platform_mac.mm
+	joystick_core.cpp
 	mac/joystick_mac.mm
 	mac/image_mac.mm
 	mac/help_mac.mm
@@ -13,6 +14,7 @@ add_library(OrbiterPlatform SHARED
 target_include_directories(OrbiterPlatform
 	PUBLIC ${ORBITER_COMPAT_INCLUDE_DIR}
 	PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+	PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 target_link_libraries(OrbiterPlatform

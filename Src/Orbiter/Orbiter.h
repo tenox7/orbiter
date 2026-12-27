@@ -306,6 +306,7 @@ protected:
 	void KbdInputImmediate_OnRunning (char *buffer);
 	void KbdInputBuffered_System     (char *kstate, const std::vector<KeyEvent> &events);
 	void KbdInputBuffered_OnRunning  (char *kstate, const std::vector<KeyEvent> &events);
+	void UserJoyInput_Buttons (JoyState *js);
 	void UserJoyInput_System (JoyState *js);
 	void UserJoyInput_OnRunning (JoyState *js);
 	bool MouseEvent (UINT event, DWORD state, DWORD x, DWORD y);

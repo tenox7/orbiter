@@ -9,7 +9,6 @@
 #include "Log.h"
 #include "Orbiter.h"
 #include "OrbiterPlatform.h"
-#include "OrbiterJoystick.h"
 #include <cmath>
 
 InputManager::InputManager (Orbiter *pOrbiter)
@@ -18,7 +17,9 @@ InputManager::InputManager (Orbiter *pOrbiter)
 	m_hWnd = NULL;
 	m_bKbd = false;
 	m_bJoy = false;
-	joyprop = { false, false, 0 };
+	m_bJoyEnabled = false;
+	m_joyGeneration = 0;
+	joyprop = { false, false, 0, true };
 }
 
 InputManager::~InputManager ()
@@ -56,23 +57,48 @@ bool InputManager::CreateKbdDevice ()
 bool InputManager::CreateJoyDevice ()
 {
 	if (!m_hWnd) return false;
+	m_bJoyEnabled = true;
+	SelectJoystick();
+	joyprop.bSync = orbiter->Cfg()->CfgJoystickPrm.bThrottleIgnore;
+	return m_bJoy;
+}
 
-	Config *pcfg = orbiter->Cfg();
-	if (!pcfg->CfgJoystickPrm.Joy_idx) return false;
-
-	if (!oplat::OpenJoystick((int)pcfg->CfgJoystickPrm.Joy_idx - 1)) {
-		LOGOUT_ERR("Could not open joystick device");
-		return false;
+void InputManager::SelectJoystick ()
+{
+	m_joyGeneration = oplat::JoystickGeneration();
+	const char *device = orbiter->Cfg()->CfgJoystickPrm.Device;
+	std::vector<oplat::JoystickInfo> list = oplat::EnumerateJoysticks();
+	int current = m_bJoy ? oplat::CurrentJoystick() : -1;
+	int idx = -1;
+	if (!_stricmp (device, "auto")) {
+		idx = current >= 0 ? current : oplat::AutoJoystick(list);
+	} else if (current >= 0 && list[current].name == device) {
+		idx = current;
+	} else if (_stricmp (device, "none")) {
+		for (size_t i = 0; i < list.size() && idx < 0; i++)
+			if (list[i].name == device) idx = (int)i;
 	}
-	m_bJoy = true;
+	if (idx >= 0 && idx == current) return;
+
+	if (m_bJoy) {
+		oplat::CloseJoystick();
+		m_bJoy = false;
+		LOGOUT("Joystick disconnected: %s", m_joyName.c_str());
+	}
+	if (idx >= 0 && oplat::OpenJoystick(idx)) {
+		m_bJoy = true;
+		m_joyName = list[idx].name;
+		m_joyButtons.clear();
+		LOGOUT("Joystick: %s", m_joyName.c_str());
+	}
 	SetJoystickProperties();
-	return true;
 }
 
 void InputManager::DestroyDevices ()
 {
 	if (m_bJoy) oplat::CloseJoystick();
 	m_bJoy = false;
+	m_bJoyEnabled = false;
 	m_bKbd = false;
 }
 
@@ -97,7 +123,10 @@ void InputManager::TakeKeyEvents (std::vector<KeyEvent> &events)
 
 std::vector<std::string> InputManager::Joysticks () const
 {
-	return oplat::EnumerateJoysticks();
+	std::vector<std::string> names;
+	for (auto &j : oplat::EnumerateJoysticks())
+		names.push_back(j.name);
+	return names;
 }
 
 void InputManager::OptionChanged (DWORD cat, DWORD item)
@@ -105,9 +134,7 @@ void InputManager::OptionChanged (DWORD cat, DWORD item)
 	if (cat == OPTCAT_JOYSTICK) {
 		switch (item) {
 		case OPTITEM_JOYSTICK_DEVICE:
-			if (m_bJoy) oplat::CloseJoystick();
-			m_bJoy = false;
-			CreateJoyDevice();
+			if (m_bJoyEnabled) SelectJoystick();
 			break;
 		case OPTITEM_JOYSTICK_PARAM:
 			SetJoystickProperties();
@@ -137,84 +164,76 @@ static LONG ScaleThrottle (float v, int saturation)
 	return (LONG)lround(-1000.0 + t * 1000.0);
 }
 
+bool InputManager::GetJoystickRaw (oplat::JoystickRaw &raw) const
+{
+	return m_bJoy && oplat::PollJoystick(raw);
+}
+
 bool InputManager::PollJoystick (JoyState *js)
 {
-	if (!m_bJoy) return false;
+	if (!m_bJoyEnabled) return false;
+	if (oplat::JoystickGeneration() != m_joyGeneration) SelectJoystick();
 	oplat::JoystickRaw raw;
-	if (!oplat::PollJoystick(raw)) return false;
+	if (!GetJoystickRaw(raw)) return false;
 
-	Config *pcfg = orbiter->Cfg();
-	int dz = pcfg->CfgJoystickPrm.Deadzone;
+	const CFG_JOYSTICKPRM &prm = orbiter->Cfg()->CfgJoystickPrm;
 	memset(js, 0, sizeof(*js));
-	js->lX = raw.hasAxis[oplat::JOY_X] ? ScaleAxis(raw.axis[oplat::JOY_X], dz) : 0;
-	js->lY = raw.hasAxis[oplat::JOY_Y] ? ScaleAxis(raw.axis[oplat::JOY_Y], dz) : 0;
-	js->lRz = (joyprop.bRudder && raw.hasAxis[oplat::JOY_RZ]) ? ScaleAxis(raw.axis[oplat::JOY_RZ], dz) : 0;
-	js->lRx = raw.hasAxis[oplat::JOY_RX] ? ScaleAxis(raw.axis[oplat::JOY_RX], dz) : 0;
-	js->lRy = raw.hasAxis[oplat::JOY_RY] ? ScaleAxis(raw.axis[oplat::JOY_RY], dz) : 0;
 
-	int sat = pcfg->CfgJoystickPrm.ThrottleSaturation;
-	auto axisValue = [&](int ax, int throttleAxis) -> LONG {
-		if (!raw.hasAxis[ax]) return 0;
-		if (joyprop.bThrottle && joyprop.ThrottleAxis == throttleAxis)
-			return ScaleThrottle(raw.axis[ax], sat);
-		return ScaleAxis(raw.axis[ax], dz);
+	auto axisValue = [&](int ax) -> LONG {
+		if (!raw.known[ax] || (joyprop.bThrottle && joyprop.ThrottleAxis == ax)) return 0;
+		return ScaleAxis(raw.axis[ax], prm.Deadzone);
 	};
-	js->lZ = axisValue(oplat::JOY_Z, 1);
-	js->rglSlider[0] = axisValue(oplat::JOY_SLIDER0, 2);
-	js->rglSlider[1] = axisValue(oplat::JOY_SLIDER1, 3);
+	js->lX = axisValue(oplat::JOY_X);
+	js->lY = prm.bPitchInvert ? -axisValue(oplat::JOY_Y) : axisValue(oplat::JOY_Y);
+	js->lZ = axisValue(oplat::JOY_Z);
+	js->lRx = axisValue(oplat::JOY_RX);
+	js->lRy = axisValue(oplat::JOY_RY);
+	js->lRz = joyprop.bRudder ? axisValue(oplat::JOY_RZ) : 0;
+	js->rglSlider[0] = axisValue(oplat::JOY_SLIDER0);
+	js->rglSlider[1] = axisValue(oplat::JOY_SLIDER1);
+
+	if (joyprop.bThrottle && raw.known[joyprop.ThrottleAxis]) {
+		float v = raw.axis[joyprop.ThrottleAxis];
+		js->bThrottle = true;
+		js->lThrottle = ScaleThrottle(prm.bThrottleInvert ? -v : v, prm.ThrottleSaturation);
+	}
 
 	for (int i = 0; i < 4; i++)
 		js->rgdwPOV[i] = raw.pov[i] < 0 ? 0xFFFFFFFF : (DWORD)raw.pov[i];
-	memcpy(js->rgbButtons, raw.buttons, sizeof(js->rgbButtons));
-	return true;
-}
 
-LONG InputManager::ThrottleValue (const JoyState &js) const
-{
-	switch (joyprop.ThrottleAxis) {
-	case 1: return js.lZ;
-	case 2: return js.rglSlider[0];
-	case 3: return js.rglSlider[1];
-	default: return 0;
-	}
+	memcpy(js->rgbButtons, raw.buttons, sizeof(js->rgbButtons));
+	if (!m_joyButtons.empty())
+		for (int i = 0; i < 128; i++)
+			js->pressed[i] = raw.buttons[i] && !m_joyButtons[i];
+	m_joyButtons.assign(raw.buttons, raw.buttons + 128);
+	for (int i = 0; i < JOYBUTTON_COUNT; i++)
+		if (raw.buttons[i] && prm.Button[i] == JOYBTN_SHIFT) js->bShift = true;
+	return true;
 }
 
 HRESULT InputManager::SetJoystickProperties ()
 {
-	joyprop.bRudder = false;
-	joyprop.bThrottle = false;
-	joyprop.ThrottleAxis = 0;
-	if (!m_bJoy) return S_OK;
-
+	joyprop = { false, false, 0, true };
 	oplat::JoystickRaw raw;
-	oplat::PollJoystick(raw);
-	joyprop.bRudder = raw.hasAxis[oplat::JOY_RZ];
+	if (!GetJoystickRaw(raw)) return S_OK;
 
-	Config *pcfg = orbiter->Cfg();
-	int axis;
-	switch (pcfg->CfgJoystickPrm.ThrottleAxis) {
-	case 1:
-		LOGOUT("Joystick throttle: Z-AXIS");
-		axis = oplat::JOY_Z;
-		break;
-	case 2:
-		LOGOUT("Joystick throttle: SLIDER 0");
-		axis = oplat::JOY_SLIDER0;
-		break;
-	case 3:
-		LOGOUT("Joystick throttle: SLIDER 1");
-		axis = oplat::JOY_SLIDER1;
-		break;
-	default:
+	static const int axis[JOYTHROTTLE_COUNT] = {
+		-1, oplat::JOY_Z, oplat::JOY_SLIDER0, oplat::JOY_SLIDER1, -1, oplat::JOY_RX, oplat::JOY_RY, oplat::JOY_RZ
+	};
+	static const char *name[oplat::JOY_NAXIS] = {
+		"X-AXIS", "Y-AXIS", "Z-AXIS", "RX-AXIS", "RY-AXIS", "RZ-AXIS", "SLIDER 0", "SLIDER 1"
+	};
+	DWORD sel = orbiter->Cfg()->CfgJoystickPrm.ThrottleAxis;
+	int ax = sel == JOYTHROTTLE_AUTO ? oplat::AutoThrottleAxis(raw) : axis[sel];
+	if (ax >= 0 && raw.hasAxis[ax]) {
+		joyprop.bThrottle = true;
+		joyprop.ThrottleAxis = ax;
+		LOGOUT("Joystick throttle: %s", name[ax]);
+	} else if (sel == JOYTHROTTLE_NONE) {
 		LOGOUT("Joystick throttle disabled by user");
-		return S_OK;
-	}
-	if (!raw.hasAxis[axis]) {
+	} else {
 		LOGOUT("No joystick throttle control detected");
-		return S_OK;
 	}
-	joyprop.bThrottle = true;
-	joyprop.ThrottleAxis = (int)pcfg->CfgJoystickPrm.ThrottleAxis;
-	LOGOUT("Joystick throttle control detected");
+	joyprop.bRudder = raw.hasAxis[oplat::JOY_RZ] && ax != oplat::JOY_RZ;
 	return S_OK;
 }
