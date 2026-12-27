@@ -10,7 +10,7 @@
 
 #define ORBITER_MODULE
 #include "MFDWindow.h"
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 ORBITER_MODULE_INFO("Tools and dialogs",
 	"EXTERNAL MFD:\r\n\r\nProvides support for displaying MFD (multi-functional display) instruments in separate windows.\r\n\r\nExternal MFD windows can be opened by selecting the \"DX9 External MFD\" entry in the Custom Functions dialog (Ctrl-F4).");

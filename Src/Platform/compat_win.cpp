@@ -25,19 +25,18 @@ thread_local std::string g_lastLoadError;
 
 std::string NormalisePath(const char *path)
 {
-	std::string s = path ? path : "";
-	for (char &c : s)
-		if (c == '\\') c = '/';
-	return s;
+	char buf[2048];
+	const char *fixed = OCompatFixPath(path, buf, sizeof(buf));
+	return fixed ? fixed : "";
 }
 
 std::string ModulePath(const char *path)
 {
-	std::string s = NormalisePath(path);
+	std::string s = path ? path : "";
 	size_t n = s.size();
 	if (n >= 4 && strcasecmp(s.c_str() + n - 4, ".dll") == 0)
 		s = s.substr(0, n - 4) + ".dylib";
-	return s;
+	return NormalisePath(s.c_str());
 }
 
 struct FindState {

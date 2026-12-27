@@ -34,7 +34,7 @@
 #endif
 
 extern "C" {
-#include <lua/lua.h>
+#include <Lua/lua.h>
 
 class Camera;
 }

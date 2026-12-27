@@ -10,7 +10,7 @@
 // Implementation of the ScnEditor dialog and its pages.
 // ==============================================================
 
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "Editor.h"
 #include "imgui.h"
 #include "imgui_extras.h"

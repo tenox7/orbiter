@@ -16,7 +16,7 @@
 // IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 // =================================================================================================================================
 
-#include <Windows.h>
+#include <windows.h>
 #include "Log.h"
 #include "D3D9Util.h"
 #include "D3D9Config.h"

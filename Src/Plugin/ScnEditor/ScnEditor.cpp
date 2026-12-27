@@ -12,7 +12,7 @@
 // ==============================================================
 
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "Editor.h"
 
 ORBITER_MODULE_INFO("Tools and dialogs",

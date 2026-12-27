@@ -6,7 +6,7 @@
 #ifndef __MFDWINDOW_H
 #define __MFDWINDOW_H
 
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include <memory>
 
 class MFDWindow: public ExternMFD {

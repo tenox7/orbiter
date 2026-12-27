@@ -12,7 +12,7 @@
 #define ORBITER_MODULE
 #include <stdio.h>
 #include <math.h>
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "AscentMFD.h"
 
 ORBITER_MODULE_INFO("SDK sample plugins",

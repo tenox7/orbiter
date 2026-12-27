@@ -3,7 +3,7 @@
 
 #define STRICT 1
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "LuaMFD.h"
 
 ORBITER_MODULE_INFO("MFD modes",

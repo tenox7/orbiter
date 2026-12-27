@@ -12,7 +12,7 @@
 // ==============================================================
 
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>

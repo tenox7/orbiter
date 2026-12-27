@@ -2,7 +2,7 @@
 // Licensed under the MIT License
 
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "imgui.h"
 #include <stdio.h>
 #include <unistd.h>

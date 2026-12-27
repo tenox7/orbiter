@@ -3,12 +3,12 @@
 
 #include "instruments.h"
 #include "vectors.h"        
-#include "panel.h"
+#include "Panel.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "orbitersdk.h"
-#include "dragonfly.h"
+#include "Orbitersdk.h"
+#include "Dragonfly.h"
 
 using std::min;
 using std::max;

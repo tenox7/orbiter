@@ -251,10 +251,11 @@ void ShowHelp(const std::string &dir, const std::string &page, const std::string
 {
 	@autoreleasepool {
 		if (!g_help) g_help = [OPHelpController new];
-		NSString *d = [[NSString stringWithUTF8String:dir.c_str()] stringByStandardizingPath];
+		char dbuf[2048], tbuf[2048];
+		NSString *d = [[NSString stringWithUTF8String:OCompatFixPath(dir.c_str(), dbuf, sizeof(dbuf))] stringByStandardizingPath];
 		if (![d isAbsolutePath])
 			d = [[[NSFileManager defaultManager] currentDirectoryPath] stringByAppendingPathComponent:d];
-		NSString *t = toc.empty() ? nil : [NSString stringWithUTF8String:toc.c_str()];
+		NSString *t = toc.empty() ? nil : [NSString stringWithUTF8String:OCompatFixPath(toc.c_str(), tbuf, sizeof(tbuf))];
 		if (t && ![t isAbsolutePath])
 			t = [[[NSFileManager defaultManager] currentDirectoryPath] stringByAppendingPathComponent:t];
 		[g_help showDir:d page:[NSString stringWithUTF8String:page.c_str()] toc:t title:[NSString stringWithUTF8String:title.c_str()]];

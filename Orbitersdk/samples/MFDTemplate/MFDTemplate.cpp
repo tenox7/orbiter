@@ -14,7 +14,7 @@
 // ==============================================================
 
 #define ORBITER_MODULE
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "MFDTemplate.h"
 
 ORBITER_MODULE_INFO("SDK sample plugins",

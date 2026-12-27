@@ -73,7 +73,7 @@ set(ORBITER_TOOL_MESHC "$<TARGET_FILE:meshc>")
 file(GENERATE OUTPUT ${ORBITER_BINARY_ROOT_DIR}/tools/ldoc.sh CONTENT "#!/bin/sh
 export LUA_PATH='${ORBITER_BINARY_ROOT_DIR}/?.lua;${ORBITER_BINARY_ROOT_DIR}/?/init.lua;;'
 export LUA_CPATH='${ORBITER_BINARY_ROOT_DIR}/?.so;;'
-exec '$<TARGET_FILE:lua::exe>' '${ORBITER_BINARY_ROOT_DIR}/packages/LDoc/ldoc.lua' -v --multimodule \"$@\"
+exec '$<TARGET_FILE:lua::exe>' '${ORBITER_BINARY_ROOT_DIR}/packages/ldoc/ldoc.lua' -v --multimodule \"$@\"
 " FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 set(ldoc ${ORBITER_BINARY_ROOT_DIR}/tools/ldoc.sh)
 

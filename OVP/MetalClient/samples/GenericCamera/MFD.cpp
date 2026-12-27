@@ -5,7 +5,7 @@
 
 #define ORBITER_MODULE
 
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "MFD.h"
 #include "gcCoreAPI.h"
 #include "Shell.h"

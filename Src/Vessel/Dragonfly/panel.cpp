@@ -1,11 +1,11 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
-#include "panel.h"
+#include "Panel.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 oapi::Font *hFNT_Panel;
 oapi::Brush *hBRUSH_Black,*hBRUSH_Red,*hBRUSH_Green,*hBRUSH_Background,*hBRUSH_LBkg;

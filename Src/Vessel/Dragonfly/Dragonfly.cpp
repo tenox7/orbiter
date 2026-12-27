@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-#include "internal.h"
+#include "Internal.h"
 
 using std::min;
 using std::max;

@@ -5,7 +5,7 @@
 
 #include <string.h>
 #include <fstream>
-#include <Windows.h>
+#include <windows.h>
 #include <mach-o/dyld.h>
 #include "Log.h"
 #include "Orbiter.h"

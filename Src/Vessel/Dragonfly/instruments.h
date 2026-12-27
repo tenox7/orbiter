@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <vector>
 #include "vectors.h"
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 
 class Panel;

@@ -558,6 +558,8 @@ OCOMPAT_API DWORD GetLastError(void);
 OCOMPAT_API void SetLastError(DWORD err);
 OCOMPAT_API const char *OCompatModuleSuffix(void);
 OCOMPAT_API const char *OCompatLastLoadError(void);
+/* Converts a Windows-style path: separators and, on case-sensitive volumes, letter case. */
+OCOMPAT_API const char *OCompatFixPath(const char *path, char *buf, size_t size);
 
 OCOMPAT_API DWORD GetCurrentDirectoryA(DWORD size, char *buf);
 #define GetCurrentDirectory GetCurrentDirectoryA

@@ -8,7 +8,7 @@
 // ==============================================================
 
 #include "XRSoundImpl.h"
-#include <Strsafe.h> 
+#include <strsafe.h> 
 
 // NOTE: In order to maximize compatibility with users using versions of Visual Studio other than VS 2019, do not call any MSVCRT methods in this code.
 // More information is at https://connect.microsoft.com/VisualStudio/feedback/details/1144980/error-lnk2001-unresolved-external-symbol-imp-iob-func.

@@ -4,7 +4,7 @@
 #define STRICT 1
 #define ORBITER_MODULE
 
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "imgui.h"
 #include <algorithm>
 #include <filesystem>
