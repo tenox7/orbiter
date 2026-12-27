@@ -13,6 +13,7 @@ std::deque<std::string> g_lines;
 oplat::ConsoleMode g_mode = oplat::CONSOLE_OUTPUT_ONLY;
 bool g_open = false;
 std::string g_status;
+std::string g_pending; // text waiting for the main thread, protected by g_lock
 
 }
 
@@ -111,6 +112,22 @@ std::string g_status;
 
 namespace {
 OPConsoleController *g_console = nil;
+
+// AppKit views may only be used on the main thread
+void FlushPending()
+{
+	std::string text;
+	{
+		std::lock_guard<std::mutex> lk(g_lock);
+		text.swap(g_pending);
+	}
+	if (!g_console || text.empty()) return;
+	@autoreleasepool {
+		NSString *s = [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
+		if (!s) s = [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSWindowsCP1252StringEncoding];
+		if (s) [g_console append:s];
+	}
+}
 }
 
 namespace oplat {
@@ -156,14 +173,21 @@ void ConsoleClose()
 	}
 	std::lock_guard<std::mutex> lk(g_lock);
 	g_lines.clear();
+	g_pending.clear();
 }
 
 void ConsoleWrite(const std::string &text)
 {
-	if (g_mode == CONSOLE_WINDOW && g_console) {
-		@autoreleasepool {
-			[g_console append:[NSString stringWithFormat:@"%s\n", text.c_str()]];
+	if (g_mode == CONSOLE_WINDOW && g_open) {
+		bool idle;
+		{
+			std::lock_guard<std::mutex> lk(g_lock);
+			idle = g_pending.empty();
+			g_pending += text + "\n";
 		}
+		// Lua scripts write from their own threads
+		if ([NSThread isMainThread]) FlushPending();
+		else if (idle) dispatch_async(dispatch_get_main_queue(), ^{ FlushPending(); });
 		return;
 	}
 	if (g_mode == CONSOLE_TERMINAL) std::cout << "\r" << text << "\n> " << std::flush;
