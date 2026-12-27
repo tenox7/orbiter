@@ -7,3 +7,9 @@ PlanetTexDir = ${ORBITER_PLANET_TEXTURE_INSTALL_DIR_W}
 ; === Font parameters ===
 ImGui_FontFile = Roboto-Medium.ttf
 ImGui_FontSize = 14
+
+; === Active plugin list ===
+ACTIVE_MODULES
+  MetalClient
+  XRSound
+END_MODULES
