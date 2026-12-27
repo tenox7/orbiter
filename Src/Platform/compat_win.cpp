@@ -151,7 +151,7 @@ const char *OCompatLastLoadError(void) { return g_lastLoadError.c_str(); }
 HMODULE LoadLibraryA(const char *path)
 {
 	std::string p = ModulePath(path);
-	void *h = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
+	void *h = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
 	if (!h) {
 		const char *err = dlerror();
 		g_lastLoadError = err ? err : "unknown error";
@@ -203,7 +203,7 @@ DWORD GetModuleFileNameA(HMODULE h, char *buf, DWORD size)
 	} else {
 		for (uint32_t i = 0, n = _dyld_image_count(); i < n; i++) {
 			const char *name = _dyld_get_image_name(i);
-			void *hh = dlopen(name, RTLD_NOLOAD | RTLD_LAZY);
+			void *hh = dlopen(name, RTLD_NOLOAD | RTLD_LAZY | RTLD_FIRST);
 			if (hh) {
 				dlclose(hh);
 				if (hh == (void *)h) { path = name; break; }
@@ -232,7 +232,7 @@ HMODULE GetModuleHandleA(const char *name)
 			match = std::filesystem::equivalent(img, want, ec);
 		}
 		if (match) {
-			void *h = dlopen(img, RTLD_NOLOAD | RTLD_LAZY);
+			void *h = dlopen(img, RTLD_NOLOAD | RTLD_LAZY | RTLD_FIRST);
 			if (h) dlclose(h);
 			return (HMODULE)h;
 		}
