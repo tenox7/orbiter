@@ -359,8 +359,12 @@ pass()
 add_line("Test: planet status")
 
 earth = oapi.get_gbody("Earth")
-assert(almost_equal(oapi.get_planetperiod(earth), 86164.10132))
-assert(almost_equal(oapi.get_planetobliquity(earth)/math.pi*180,23.43929100097))
+-- rotation parameters differ slightly between the VSOP87 and SPICE configurations of Earth
+function near(a,b)
+	return math.abs(a/b - 1) < 0.0001
+end
+assert(near(oapi.get_planetperiod(earth), 86164.10132))
+assert(near(oapi.get_planetobliquity(earth)/math.pi*180,23.43929100097))
 assert(oapi.planet_hasatmosphere(earth))
 
 atm1 = oapi.get_planetatmparams(earth,oapi.get_size(earth))
@@ -388,7 +392,7 @@ assert(gv.z == 0)
 gv = oapi.get_groundvector(earth,0,0,2)
 assert(gv.x == 0)
 assert(gv.y == 0)
-assert(almost_equal(gv.z, 464.58137217991))
+assert(near(gv.z, 464.58137217991))
 
 -- tangential speed at the pole
 gv = oapi.get_groundvector(earth,0,math.pi/2,2)
