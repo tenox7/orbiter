@@ -141,6 +141,7 @@ struct CFG_INSTRUMENTPRM {
 	int  MfdHiresThreshold;     // if bMfdPow2==true, this is the size above which glass cockpit MFD textures switch from 256 to 512
 	int  PanelMFDHUDSize;       // 256 or 512
 	int  VCMFDSize;             // MFD texture size for virtual cockpits (256/512/1024)
+	int  HUDSize;               // size of the HUD symbols and text, except in virtual cockpits (25-200 percent)
 };
 
 struct CFG_VISHELPPRM {

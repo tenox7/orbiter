@@ -96,6 +96,7 @@ protected:
 	oapi::Font *font;         // HUD standard text font
 	oapi::Font *font2;        // HUD auxiliary font (small, proportional)
 	int fW, fH;               // HUD font metrics
+	int texscale;             // resolution of hudTex, relative to hudtexw x hudtexh
 	int boxx;
 	bool transp;			  // render HUD transparent
 

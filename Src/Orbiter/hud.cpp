@@ -74,7 +74,10 @@ SURFHANDLE HUD::LoadTexture (int idx)
 		case 3: strcat (cbuf, "_blue"); break;
 	}
 	strcat (cbuf, ".dds");
-	return gc->clbkLoadSurface(cbuf, OAPISURFACE_RENDERTARGET | OAPISURFACE_TEXTURE);
+	SURFHANDLE tex = gc->clbkLoadSurface(cbuf, OAPISURFACE_RENDERTARGET | OAPISURFACE_TEXTURE);
+	DWORD w = 0, h = 0;
+	texscale = (tex && gc->clbkGetSurfaceSize (tex, &w, &h) ? max (1, (int)(w/hudtexw)) : 1);
+	return tex;
 }
 
 void HUD::Draw (oapi::Sketchpad *skp)
@@ -189,14 +192,17 @@ void HUD::Resize (bool isVC)
 		boxx = fW*3;
 		h = 4+(8*HRES05)/128;
 	} else {
+		double size = 0.01*g_pOrbiter->Cfg()->CfgInstrumentPrm.HUDSize;
 		HRES05 = (spec.W = pane->W)/2;
 		VRES05 = (spec.H = pane->H)/2;
-		ladder_width = 0.12*spec.W;
+		ladder_width = 0.12*spec.W*size;
 		ladder_range = 0.43*spec.H;
 		HUDofs.Set (0, 0, g_camera->Scale());
-		spec.Markersize = max(20,spec.H/25); // spec.W/40;
+		spec.Markersize = max(8,(int)(max(20,spec.H/25)*size)); // spec.W/40;
 		boxx = spec.Markersize*10; //HRES05 >> 1;
-		h = spec.H/50;
+		h = max(8,(int)(spec.H/50*size));
+		fW = (int)(fW*size+0.5);
+		fH = (int)(fH*size+0.5);
 	}
 
 	if (font)
@@ -318,7 +324,7 @@ int HUD::TexBltString (const char *str, int tgtx, int tgty)
 	int tgtx0 = tgtx;
 	const char *c;
 	for (c = str; *c; c++) {
-		gc->clbkBlt (hudTex, tgtx, tgty, hudTex, x0[*c], y0[*c], dx[*c], dy);
+		gc->clbkBlt (hudTex, tgtx*texscale, tgty*texscale, hudTex, x0[*c]*texscale, y0[*c]*texscale, dx[*c]*texscale, dy*texscale);
 		tgtx += dx[*c];
 	}
 	return tgtx-tgtx0;

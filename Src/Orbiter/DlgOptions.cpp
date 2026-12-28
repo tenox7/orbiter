@@ -136,6 +136,10 @@ void DlgOptions::DrawInstrument()
 			g_pOrbiter->OnOptionChanged(OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_MFDVCSIZE);
 		ImGui::EndAnimatedCombo();
 	}
+	ImGui::SeparatorText("Head-up display");
+	if(ImGui::SliderInt("HUD size", &instru.HUDSize, 25, 200, "%d %%", ImGuiSliderFlags_AlwaysClamp))
+		g_pOrbiter->OnOptionChanged(OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_HUDSIZE);
+	ImGui::SetItemTooltip("Not in virtual cockpits, where the HUD is a part of the cockpit");
 	ImGui::SeparatorText("Instrument panels");
 	if(ImGui::InputDoubleEx("Panel scroll speed", &logic.PanelScrollSpeed, -100.0, 100.0, 1.0, 15.0, "%.0f"))
 		g_pOrbiter->OnOptionChanged(OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_PANELSCROLLSPEED);

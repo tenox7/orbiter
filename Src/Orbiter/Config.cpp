@@ -125,7 +125,8 @@ CFG_INSTRUMENTPRM CfgInstrumentPrm_default = {
 	2,          // bMfdPow2 (auto from driver caps)
 	384,        // MfdHiresThreshold (switch to 512x512 at this size if pow2 is active)
 	512,		// PanelMFDHUDSize
-	512         // VCMfdSize
+	512,        // VCMfdSize
+	100         // HUDSize
 };
 
 CFG_VISHELPPRM CfgVisHelpPrm_default = {
@@ -715,6 +716,8 @@ bool Config::Read(std::istream &is)
 	GetInt (is, "MfdHiresThreshold", CfgInstrumentPrm.MfdHiresThreshold);
 	GetInt (is, "PanelMfdHudSize", CfgInstrumentPrm.PanelMFDHUDSize);
 	GetInt (is, "VCMfdSize", CfgInstrumentPrm.VCMFDSize);
+	if (GetInt (is, "HUDSize", i))
+		CfgInstrumentPrm.HUDSize = max (25, min (200, i));
 
 	// visual helper parameters
 	if (GetInt (is, "Planetarium", i))
@@ -1135,6 +1138,8 @@ bool Config::Write(std::ostream &os) const
 			os << "PanelMfdHudSize = " << CfgInstrumentPrm.PanelMFDHUDSize << '\n';
 		if (CfgInstrumentPrm.VCMFDSize != CfgInstrumentPrm_default.VCMFDSize || bEchoAll)
 			os << "VCMfdSize = " << CfgInstrumentPrm.VCMFDSize << '\n';
+		if (CfgInstrumentPrm.HUDSize != CfgInstrumentPrm_default.HUDSize || bEchoAll)
+			os << "HUDSize = " << CfgInstrumentPrm.HUDSize << '\n';
 	}
 
 	if (memcmp (&CfgVisHelpPrm, &CfgVisHelpPrm_default, sizeof(CFG_VISHELPPRM)) || bEchoAll) {

@@ -981,6 +981,8 @@ void Pane::OptionChanged(DWORD cat, DWORD item)
 	if (cat == OPTCAT_INSTRUMENT) {
 		if (item == OPTITEM_INSTRUMENT_MFDVCSIZE)
 			mfd_vc_size = g_pOrbiter->Cfg()->CfgInstrumentPrm.VCMFDSize;
+		if (item == OPTITEM_INSTRUMENT_HUDSIZE && hud && (!vcockpit || !vcockpit->GetHUDSurf()))
+			hud->Resize (false);
 		for (size_t i = 0; i < nemfd; i++)
 			if (emfd[i]->Active())
 				emfd[i]->instr->OptionChanged(cat, item);
