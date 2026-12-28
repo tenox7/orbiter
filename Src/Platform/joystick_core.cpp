@@ -1,4 +1,6 @@
 #include "joystick_core.h"
+#include <algorithm>
+#include <cmath>
 
 namespace oplat {
 
@@ -136,6 +138,7 @@ void DecodeJoystick(std::vector<JoyElement> &map, const std::vector<HidValue> &v
 			double range = (double)el.max - (double)el.min;
 			state.axis[el.index] = range > 0 ? (float)(2.0 * ((double)v - (double)el.min) / range - 1.0) : 0.0f;
 			state.known[el.index] = true;
+			if (state.knob[el.index]) state.turn[el.index] = (float)(((double)v - (double)el.min) / (range + 1.0));
 			break;
 		}
 		case JoyElement::HAT:
@@ -161,6 +164,73 @@ void DecodeJoystick(std::vector<JoyElement> &map, const std::vector<HidValue> &v
 		static const int dir[3][3] = { { 22500, 18000, 13500 }, { 27000, -1, 9000 }, { 31500, 0, 4500 } };
 		state.pov[0] = dir[dy + 1][dx + 1];
 	}
+}
+
+bool IsXK12Joystick(unsigned vendor, const std::string &name)
+{
+	return vendor == XKEYS_VENDOR && name.compare(0, 14, "XK-12 Joystick") == 0;
+}
+
+void SetupXK12Joystick(std::vector<JoyElement> &map, JoystickRaw &state)
+{
+	// It has no hat, but sends hat directions together with its keys
+	for (JoyElement &el : map)
+		if (el.kind == JoyElement::HAT) el.kind = JoyElement::NONE;
+	// The device declares these axes, but has no controls for them
+	state.hasAxis[JOY_Z] = state.hasAxis[JOY_SLIDER0] = false;
+	state.knob[JOY_RZ] = state.hasAxis[JOY_RZ];
+	state.nButtons = XK12_NKEY;
+	state.nPOV = 0;
+}
+
+bool DecodeXK12Keys(const unsigned char *report, size_t size, bool key[XK12_NKEY])
+{
+	// unit ID, type (0..3: state of the controls), one byte with 3 rows for each of 4 columns
+	if (size < 6 || report[1] > 3) return false;
+	for (int i = 0; i < XK12_NKEY; i++)
+		key[i] = (report[2 + i % 4] >> (i / 4)) & 1;
+	return true;
+}
+
+double KnobTracker::Step(double turn, double time)
+{
+	const double THRESHOLD = 0.02, REST = 0.25, BREAK = 1.0;
+	auto diff = [](double a, double b) { double d = a - b; return d - floor(d + 0.5); }; // the short way round
+	if (time - lastCall > BREAK) valid = false;
+	lastCall = time;
+	if (!valid) {
+		valid = true;
+		moving = false;
+		ref = last = turn;
+		lastTime = time;
+		return 0.0;
+	}
+	if (turn != last) {
+		last = turn;
+		lastTime = time;
+	} else if (time - lastTime > REST) {
+		moving = false;
+		ref = turn;
+	}
+	double d = diff(turn, ref);
+	if (!moving && fabs(d) < THRESHOLD) return 0.0;
+	moving = true;
+	ref = turn;
+	return d;
+}
+
+double KnobRudder::Level(double step, double time)
+{
+	const double PUSH = 4.0;   // for one turn
+	const double LIMIT = 2.0;
+	const double SMOOTH = 0.1; // the device reports the knob less often than Orbiter draws
+	double dt = std::min(std::max(time - lastTime, 0.0), SMOOTH);
+	lastTime = time;
+	pending = std::min(std::max(pending + step * PUSH, -LIMIT), LIMIT);
+	double level = std::min(std::max(pending / SMOOTH, -1.0), 1.0);
+	pending -= level * dt;
+	if (fabs(level) < 0.01) level = pending = 0.0;
+	return level;
 }
 
 int AutoJoystick(const std::vector<JoystickInfo> &devices)

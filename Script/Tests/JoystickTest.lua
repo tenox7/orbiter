@@ -10,6 +10,7 @@ end
 
 function log(line)
 	oapi.write_log(line)
+	io.stderr:write(line, "\n") -- tests that run at the same time share Orbiter.log
 end
 
 function check(name, value, want, tol)

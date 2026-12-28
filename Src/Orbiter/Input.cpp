@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "Orbiter.h"
 #include "OrbiterPlatform.h"
+#include <chrono>
 #include <cmath>
 
 InputManager::InputManager (Orbiter *pOrbiter)
@@ -188,11 +189,22 @@ bool InputManager::PollJoystick (JoyState *js)
 	js->lZ = axisValue(oplat::JOY_Z);
 	js->lRx = axisValue(oplat::JOY_RX);
 	js->lRy = axisValue(oplat::JOY_RY);
-	js->lRz = joyprop.bRudder ? axisValue(oplat::JOY_RZ) : 0;
+	double time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	if (!joyprop.bRudder || !raw.known[oplat::JOY_RZ])
+		js->lRz = 0;
+	else if (raw.knob[oplat::JOY_RZ])
+		js->lRz = (LONG)(1000.0 * m_joyKnobRudder.Level(m_joyKnob.Step(raw.turn[oplat::JOY_RZ], time), time));
+	else
+		js->lRz = axisValue(oplat::JOY_RZ);
 	js->rglSlider[0] = axisValue(oplat::JOY_SLIDER0);
 	js->rglSlider[1] = axisValue(oplat::JOY_SLIDER1);
 
-	if (joyprop.bThrottle && raw.known[joyprop.ThrottleAxis]) {
+	if (joyprop.bThrottle && raw.knob[joyprop.ThrottleAxis]) {
+		if (raw.known[joyprop.ThrottleAxis]) {
+			js->throttleStep = m_joyKnob.Step(raw.turn[joyprop.ThrottleAxis], time);
+			if (prm.bThrottleInvert) js->throttleStep = -js->throttleStep;
+		}
+	} else if (joyprop.bThrottle && raw.known[joyprop.ThrottleAxis]) {
 		float v = raw.axis[joyprop.ThrottleAxis];
 		js->bThrottle = true;
 		js->lThrottle = ScaleThrottle(prm.bThrottleInvert ? -v : v, prm.ThrottleSaturation);
@@ -235,5 +247,7 @@ HRESULT InputManager::SetJoystickProperties ()
 		LOGOUT("No joystick throttle control detected");
 	}
 	joyprop.bRudder = raw.hasAxis[oplat::JOY_RZ] && ax != oplat::JOY_RZ;
+	m_joyKnob.Reset();
+	m_joyKnobRudder.Reset();
 	return S_OK;
 }

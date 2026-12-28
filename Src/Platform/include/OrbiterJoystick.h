@@ -19,6 +19,8 @@ struct JoystickRaw {
 	float axis[JOY_NAXIS] = {};		// -1 .. 1
 	bool hasAxis[JOY_NAXIS] = {};
 	bool known[JOY_NAXIS] = {};		// false until the device has reported the axis
+	bool knob[JOY_NAXIS] = {};		// turns freely, without a centre or an end
+	float turn[JOY_NAXIS] = {};		// knobs only: angle, 0 .. 1
 	int throttle = -1;				// axis the device declares as a throttle, or -1
 	int pov[4] = { -1, -1, -1, -1 };	// 1/100 degrees, -1 = centred
 	BYTE buttons[128] = {};
@@ -47,5 +49,34 @@ OPLAT_API int AutoJoystick(const std::vector<JoystickInfo> &devices);
 
 // The axis that most likely is the throttle, or -1
 OPLAT_API int AutoThrottleAxis(const JoystickRaw &state);
+
+// Measures how far a knob is turned
+class OPLAT_API KnobTracker {
+public:
+	void Reset() { valid = false; }
+
+	// Turns since the last call, positive to the right. Small movements while the
+	// knob is at rest do not count, nor do those during a break in the calls (for example
+	// while another application is active). time in seconds.
+	double Step(double turn, double time);
+
+private:
+	bool valid = false, moving = false;
+	double ref = 0, last = 0, lastTime = 0, lastCall = 0;
+};
+
+// Rudder on a knob. Such a twist has no centre, so its angle cannot be the rudder
+// setting. Instead, each turn gives a push of a length that depends on the angle: the
+// ship starts to yaw, and stops when the knob is turned back by the same angle.
+class OPLAT_API KnobRudder {
+public:
+	void Reset() { pending = 0; }
+
+	// step: turns since the last call. Returns the rudder level, -1 .. 1 (right)
+	double Level(double step, double time);
+
+private:
+	double pending = 0, lastTime = 0; // seconds at full level
+};
 
 }

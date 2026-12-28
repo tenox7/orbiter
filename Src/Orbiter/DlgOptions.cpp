@@ -245,7 +245,7 @@ void DlgOptions::DrawJoystick()
 			ImGui::ProgressBar(raw.known[i] ? 0.5f * (raw.axis[i] + 1.0f) : 0.5f, ImVec2(ImGui::GetContentRegionAvail().x * 0.6f, 0.0f),
 				raw.known[i] ? "" : "move it");
 			ImGui::SameLine();
-			ImGui::TextUnformatted(axisname[i]);
+			ImGui::TextUnformatted(raw.knob[i] ? "Twist" : axisname[i]);
 		}
 		std::string down;
 		for (int i = 0; i < raw.nButtons; i++)

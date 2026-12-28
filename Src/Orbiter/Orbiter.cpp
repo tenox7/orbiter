@@ -2332,6 +2332,11 @@ void Orbiter::UserJoyInput_OnRunning (JoyState *js)
 		}
 	}
 
+	if (js->throttleStep) { // main thrusters via a knob: one turn from idle to full
+		double th = g_focusobj->GetThrusterGroupLevel (THGROUP_MAIN) + js->throttleStep;
+		g_focusobj->SetThrusterGroupLevel (THGROUP_MAIN, max (0.0, min (1.0, th)));
+		g_focusobj->SetThrusterGroupLevel (THGROUP_RETRO, 0.0);
+	}
 	if (js->bThrottle) { // main thrusters via throttle control
 		long lZ4 = js->lThrottle >> 3;
 		if (pDI->joyprop.bSync) { // keep the engine setting until the user moves the throttle

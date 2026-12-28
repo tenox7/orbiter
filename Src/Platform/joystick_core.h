@@ -34,4 +34,15 @@ OPLAT_API void DecodeJoystick(std::vector<JoyElement> &map, const std::vector<Hi
 
 OPLAT_API JoyType JoystickType(unsigned page, unsigned usage);
 
+// X-keys XK-12 Joystick (P.I. Engineering): the twist is a knob, and the keys are not
+// in the joystick reports but in those of a second, vendor specific, interface
+const unsigned XKEYS_VENDOR = 0x05F3;
+const int XK12_NKEY = 12;
+OPLAT_API bool IsXK12Joystick(unsigned vendor, const std::string &name);
+OPLAT_API void SetupXK12Joystick(std::vector<JoyElement> &map, JoystickRaw &state);
+
+// Keys from a report of the second interface, in reading order.
+// Returns false if it is another type of report.
+OPLAT_API bool DecodeXK12Keys(const unsigned char *report, size_t size, bool key[XK12_NKEY]);
+
 }

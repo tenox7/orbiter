@@ -134,6 +134,15 @@ set_tests_properties(Scenario.Joystick PROPERTIES
 	TIMEOUT 60
 	ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:fakejoystick>;ORBITER_FAKEJOYSTICK=${CMAKE_CURRENT_BINARY_DIR}/joystick.txt"
 )
+add_test(
+	NAME Scenario.JoystickXK12
+	COMMAND $<TARGET_FILE:Orbiter> --hidden --cfgreadonly --plugin=MetalClient "--scenariox=Tests/Joystick/XK12" "--maxsystime=50"
+	WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+)
+set_tests_properties(Scenario.JoystickXK12 PROPERTIES
+	TIMEOUT 60
+	ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:fakejoystick>;ORBITER_FAKEJOYSTICK=${CMAKE_CURRENT_BINARY_DIR}/joystickxk12.txt;ORBITER_FAKEJOYSTICK_XK12=1"
+)
 
 add_executable(Metal9.Device Metal9.Device.cpp)
 set_target_properties(Metal9.Device PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}" OUTPUT_NAME "Metal9.Device.test")

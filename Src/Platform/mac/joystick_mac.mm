@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <IOKit/hid/IOHIDManager.h>
 #include "joystick_core.h"
+#include <memory>
 #include <mutex>
 
 namespace {
@@ -11,6 +12,16 @@ struct Device {
 	std::vector<IOHIDElementRef> elements;
 	std::vector<oplat::JoyElement> map;
 	oplat::JoystickRaw state;
+	int location;	// same for all interfaces of one USB device
+	bool xk12;
+};
+
+// Second interface of an XK-12 Joystick
+struct XK12Keys {
+	IOHIDDeviceRef ref;
+	int location;
+	uint8_t report[64];
+	bool key[oplat::XK12_NKEY];
 };
 
 // Device changes are delivered only when we ask for them, on the main thread
@@ -18,6 +29,7 @@ const CFStringRef RUNLOOP_MODE = CFSTR("OrbiterJoystick");
 
 IOHIDManagerRef g_manager = nullptr;
 std::vector<Device> g_devices;
+std::vector<std::unique_ptr<XK12Keys>> g_xk12keys;
 int g_open = -1;
 int g_generation = 0;
 std::mutex g_lock;
@@ -57,17 +69,35 @@ void CollectElements(Device &dev)
 	CFRelease(els); // the device keeps its elements
 }
 
+void KeysReport(void *context, IOReturn, void *, IOHIDReportType, uint32_t, uint8_t *report, CFIndex size)
+{
+	std::lock_guard<std::mutex> lk(g_lock);
+	oplat::DecodeXK12Keys(report, (size_t)size, ((XK12Keys *)context)->key);
+}
+
 void DeviceAdded(void *, IOReturn, void *, IOHIDDeviceRef d)
 {
 	std::lock_guard<std::mutex> lk(g_lock);
 	for (auto &dev : g_devices)
 		if (dev.ref == d) return;
+	unsigned vendor = DeviceNumber(d, CFSTR(kIOHIDVendorIDKey));
+	int location = (int)DeviceNumber(d, CFSTR(kIOHIDLocationIDKey));
+	if (DeviceNumber(d, CFSTR(kIOHIDPrimaryUsagePageKey)) == kHIDPage_Consumer) {
+		if (!oplat::IsXK12Joystick(vendor, DeviceName(d))) return;
+		g_xk12keys.emplace_back(new XK12Keys{ d, location });
+		XK12Keys *keys = g_xk12keys.back().get();
+		IOHIDDeviceRegisterInputReportCallback(d, keys->report, sizeof(keys->report), KeysReport, keys);
+		return;
+	}
 	Device dev;
+	dev.location = location;
 	dev.ref = d;
 	dev.info.name = DeviceName(d);
 	dev.info.type = dev.state.type = oplat::JoystickType(
 		DeviceNumber(d, CFSTR(kIOHIDPrimaryUsagePageKey)), DeviceNumber(d, CFSTR(kIOHIDPrimaryUsageKey)));
 	CollectElements(dev);
+	dev.xk12 = oplat::IsXK12Joystick(vendor, dev.info.name);
+	if (dev.xk12) oplat::SetupXK12Joystick(dev.map, dev.state);
 	bool usable = dev.state.nButtons > 0 || dev.state.nPOV > 0;
 	for (bool b : dev.state.hasAxis) usable = usable || b;
 	if (!usable) return;
@@ -78,6 +108,12 @@ void DeviceAdded(void *, IOReturn, void *, IOHIDDeviceRef d)
 void DeviceRemoved(void *, IOReturn, void *, IOHIDDeviceRef d)
 {
 	std::lock_guard<std::mutex> lk(g_lock);
+	for (size_t i = 0; i < g_xk12keys.size(); i++) {
+		if (g_xk12keys[i]->ref == d) {
+			g_xk12keys.erase(g_xk12keys.begin() + i);
+			return;
+		}
+	}
 	for (size_t i = 0; i < g_devices.size(); i++) {
 		if (g_devices[i].ref == d) {
 			if (g_open == (int)i) g_open = -1;
@@ -98,6 +134,7 @@ void EnsureManager()
 		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop), @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_GamePad) },
 		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop), @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_MultiAxisController) },
 		@{ @kIOHIDDeviceUsagePageKey: @(kHIDPage_Simulation) },
+		@{ @kIOHIDVendorIDKey: @(oplat::XKEYS_VENDOR), @kIOHIDDeviceUsagePageKey: @(kHIDPage_Consumer) },
 	];
 	IOHIDManagerSetDeviceMatchingMultiple(g_manager, (__bridge CFArrayRef)match);
 	IOHIDManagerRegisterDeviceMatchingCallback(g_manager, DeviceAdded, nullptr);
@@ -171,6 +208,11 @@ bool PollJoystick(JoystickRaw &out)
 		values[i] = { IOHIDValueGetTimeStamp(v) != 0, (long)IOHIDValueGetIntegerValue(v) };
 	}
 	DecodeJoystick(dev.map, values, dev.state);
+	if (dev.xk12)
+		for (auto &keys : g_xk12keys)
+			if (keys->location == dev.location)
+				for (int i = 0; i < XK12_NKEY; i++)
+					if (keys->key[i]) dev.state.buttons[i] = 0x80;
 	out = dev.state;
 	return true;
 }

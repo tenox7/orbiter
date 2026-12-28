@@ -25,6 +25,7 @@ struct JoyState {
 	bool bShift;		// a button with the shift function is held down
 	bool bThrottle;		// lThrottle is valid
 	LONG lThrottle;		// -1000 (full) .. 0 (idle)
+	double throttleStep; // change of the engine level (0..1) with a knob
 };
 
 struct KeyEvent {
@@ -88,6 +89,8 @@ private:
 	bool m_bJoyEnabled;	// joystick input is requested (a render window exists)
 	int m_joyGeneration;
 	std::string m_joyName;
+	oplat::KnobTracker m_joyKnob; // throttle or rudder that is a knob
+	oplat::KnobRudder m_joyKnobRudder;
 	std::vector<BYTE> m_joyButtons; // previous state, empty after a joystick was opened
 };
 

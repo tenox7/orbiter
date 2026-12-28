@@ -220,3 +220,65 @@ TEST_CASE("Joystick settings are saved and loaded", "[joystick]")
 	b.Read(is);
 	CHECK(memcmp(&a.CfgJoystickPrm, &b.CfgJoystickPrm, sizeof(CFG_JOYSTICKPRM)) == 0);
 }
+
+TEST_CASE("X-keys XK-12 Joystick", "[joystick]")
+{
+	CHECK(IsXK12Joystick(0x05F3, "XK-12 Joystick"));
+	CHECK_FALSE(IsXK12Joystick(0x05F3, "XK-24"));
+	CHECK_FALSE(IsXK12Joystick(0x046D, "XK-12 Joystick"));
+
+	Stick s;
+	s.axis(X, 127, -128).axis(Y, 127, -128).axis(RZ, 127, -128).axis(Z, 127, -128).axis(SLIDER, 127, -128);
+	s.buttons(40).axis(HAT, 7).ready();
+	CHECK(s.set(1, HAT, 3).pov[0] == 13500);
+	SetupXK12Joystick(s.map, s.state);
+	CHECK(s.set(1, HAT, 3).pov[0] == -1);                        // sent with a key
+	CHECK(s.state.nButtons == 12);
+	CHECK(AutoThrottleAxis(s.state) == -1);                      // the twist is the rudder
+	CHECK(s.state.knob[JOY_RZ]);
+	CHECK(s.set(1, RZ, -128).turn[JOY_RZ] == 0.0f);
+	CHECK(s.set(1, RZ, 0).turn[JOY_RZ] == 0.5f);
+
+	// recorded from the device: third key of the second row, and a report of another type
+	bool key[XK12_NKEY];
+	const unsigned char report[8] = { 0, 0, 0, 0, 2, 0, 0, 0 }, other[8] = { 0, 214, 1, 1, 1, 1, 1, 1 };
+	CHECK(DecodeXK12Keys(report, sizeof(report), key));
+	for (int i = 0; i < XK12_NKEY; i++) CHECK(key[i] == (i == 6));
+	CHECK_FALSE(DecodeXK12Keys(other, sizeof(other), key));
+	CHECK_FALSE(DecodeXK12Keys(report, 3, key));
+}
+
+TEST_CASE("A knob without an end", "[joystick]")
+{
+	KnobTracker k;
+	CHECK(k.Step(0.9, 0.0) == 0.0);
+	CHECK(k.Step(0.91, 0.1) == 0.0);                             // the stick shakes it a little
+	CHECK(k.Step(0.95, 0.2) == Catch::Approx(0.05));
+	CHECK(k.Step(0.96, 0.3) == Catch::Approx(0.01));             // small steps count while it turns
+	CHECK(k.Step(0.10, 0.4) == Catch::Approx(0.14));             // past the zero point
+	CHECK(k.Step(0.90, 0.5) == Catch::Approx(-0.20));
+	CHECK(k.Step(0.90, 1.0) == 0.0);                             // at rest again
+	CHECK(k.Step(0.91, 1.1) == 0.0);
+	CHECK(k.Step(0.5, 9.0) == 0.0);                              // turned while nobody looked
+	CHECK(k.Step(0.6, 9.1) == Catch::Approx(0.1));
+	k.Reset();
+	CHECK(k.Step(0.3, 9.2) == 0.0);
+}
+
+TEST_CASE("Rudder on a knob", "[joystick]")
+{
+	KnobRudder r;
+	auto push = [&r](double turn, double &t) { // length of the push, in seconds at full level
+		double sum = 0;
+		for (int i = 0; i < 200; i++, t += 0.01)
+			sum += 0.01 * r.Level(i < 10 ? turn / 10 : 0.0, t);
+		return sum;
+	};
+	double t = 1.0;
+	CHECK(r.Level(0.0, t) == 0.0);
+	double right = push(0.25, t);
+	CHECK(right == Catch::Approx(1.0).margin(0.02));
+	CHECK(r.Level(0.0, t) == 0.0);                               // ends by itself
+	CHECK(right + push(-0.25, t) == Catch::Approx(0.0).margin(0.01)); // back: the opposite push
+	CHECK(r.Level(5.0, t) == 1.0);
+}
